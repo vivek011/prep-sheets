@@ -1,0 +1,19 @@
+# The 18 topics, in display order. A topic without a file in content/sheets shows as "Planned".
+- { id: java, name: Java, short: Jv, category: languages, level: intermediate }
+- { id: javascript, name: JavaScript, short: JS, category: languages, level: beginner }
+- { id: python, name: Python, short: Py, category: languages, level: intermediate }
+- { id: html, name: HTML, short: H5, category: frontend, level: beginner }
+- { id: css, name: CSS, short: CS, category: frontend, level: beginner }
+- { id: bootstrap, name: Bootstrap, short: Bs, category: frontend, level: beginner }
+- { id: react, name: React, short: Re, category: frontend, level: intermediate }
+- { id: nodejs, name: Node.js, short: Nd, category: backend, level: intermediate }
+- { id: spring, name: Spring, short: Sp, category: backend, level: intermediate }
+- { id: http, name: HTTP, short: Ht, category: backend, level: beginner }
+- { id: sql, name: SQL, short: SQ, category: databases, level: beginner }
+- { id: mysql, name: MySQL, short: My, category: databases, level: intermediate }
+- { id: mongodb, name: MongoDB, short: Mo, category: databases, level: intermediate }
+- { id: redis, name: Redis, short: Rd, category: databases, level: intermediate }
+- { id: docker, name: Docker, short: Dk, category: devops, level: intermediate }
+- { id: kubernetes, name: Kubernetes, short: K8s, category: devops, level: advanced }
+- { id: linux, name: Linux, short: Lx, category: devops, level: beginner }
+- { id: git, name: Git, short: Gt, category: devops, level: beginner }

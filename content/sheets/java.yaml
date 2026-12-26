@@ -1,0 +1,1333 @@
+slug: java
+title: Java
+technology: java
+description: Core Java for daily work and interviews, from types and collections to streams and concurrency, with features newer than Java 8 labelled.
+level: intermediate
+version: "21"
+tags: [java, jvm, oop, collections, streams, concurrency]
+related: [spring, sql]
+updatedAt: 2026-12-26
+sources:
+  - https://docs.oracle.com/en/java/javase/21/docs/api/
+  - https://docs.oracle.com/javase/specs/jls/se21/html/
+  - https://dev.java/learn/
+sections:
+  - id: setup
+    title: Setup
+    summary: Check the JDK, then compile, run and package code.
+    blocks:
+      - id: compile-and-run
+        title: Compile and run
+        summary: The commands behind what an IDE does for you.
+        quick:
+          language: bash
+          code: |
+            java -version            # runtime version
+            javac -version           # compiler version
+
+            javac -d out src/*.java  # compile into out/
+            java -cp out Main        # run the class Main
+
+            java Main.java           # Java 11+: run one source file
+
+            jar cfe app.jar Main -C out .   # file, entry point
+            java -jar app.jar
+
+            jshell                   # Java 9+: try code line by line
+        notes:
+          - { kind: remember, text: "The JDK has the compiler and tools. The JRE part only runs compiled classes." }
+          - { kind: tip, text: "Use --release 8 with javac to reject APIs that Java 8 does not have." }
+        tags: [javac, java, jar, jshell]
+      - id: build-tools
+        title: Maven and Gradle
+        summary: The everyday commands of both build tools.
+        quick:
+          language: bash
+          code: |
+            # Maven
+            mvn clean verify            # compile, test and package
+            mvn test -Dtest=UserServiceTest
+            mvn dependency:tree         # find version conflicts
+            mvn clean package -DskipTests
+
+            # Gradle, through the project's wrapper
+            ./gradlew build
+            ./gradlew test --tests UserServiceTest
+            ./gradlew dependencies
+        notes:
+          - { kind: practice, text: "Commit the wrapper (mvnw or gradlew) so everyone builds with the same version." }
+          - { kind: warning, text: "-DskipTests still compiles tests. -Dmaven.test.skip=true skips compiling them too." }
+        tags: [maven, gradle, build]
+
+  - id: basics
+    title: Types and variables
+    summary: Primitive types, wrappers, inference and constants.
+    blocks:
+      - id: primitive-types
+        title: Primitive types and wrappers
+        summary: Eight primitives, each with an object version.
+        quick:
+          language: java
+          code: |
+            byte b = 127;               // 8 bits
+            short s = 32_000;           // 16 bits
+            int i = 2_147_483_647;      // 32 bits
+            long l = 9_000_000_000L;    // 64 bits, needs L
+            float f = 3.14f;            // 32 bits, needs f
+            double d = 3.14;            // 64 bits
+            char c = 'A';               // 16 bits, unsigned
+            boolean ok = true;
+
+            Integer boxed = i;          // autoboxing
+            int back = boxed;           // unboxing, fails on null
+            int parsed = Integer.parseInt("42");
+            int narrowed = (int) 3.99;  // 3, cuts the fraction
+        detailed:
+          language: java
+          code: |
+            import java.math.BigDecimal;
+
+            public class Main {
+                public static void main(String[] args) {
+                    int max = Integer.MAX_VALUE;
+                    System.out.println(max + 1);           // wraps silently
+                    try {
+                        Math.addExact(max, 1);
+                    } catch (ArithmeticException e) {
+                        System.out.println(e.getMessage());
+                    }
+
+                    System.out.println(0.1 + 0.2);
+                    System.out.println(new BigDecimal("0.1")
+                            .add(new BigDecimal("0.2")));
+
+                    Integer a = 127, b = 127, c = 1000, d = 1000;
+                    System.out.println(a == b);            // same cached object
+                    System.out.println(c.equals(d));       // compares values
+                }
+            }
+          output: |
+            -2147483648
+            integer overflow
+            0.30000000000000004
+            0.3
+            true
+            true
+        notes:
+          - { kind: warning, text: "Integer values from -128 to 127 are cached, so == can work in tests and fail later. Use equals." }
+          - { kind: practice, text: "Use BigDecimal built from a String, or whole minor units in a long, for money." }
+          - { kind: remember, text: "Fields get default values such as 0 or null. Local variables must be assigned first." }
+        tags: [primitives, wrapper, boxing, overflow, bigdecimal]
+      - id: var-and-final
+        title: var and final
+        summary: Let the compiler infer a local type, or fix a variable's value.
+        since: Java 10+ for var
+        quick:
+          language: java
+          code: |
+            var names = new ArrayList<String>();   // ArrayList<String>
+            var total = 0L;                        // long
+
+            final int limit = 10;                  // cannot be reassigned
+            final List<String> tags = new ArrayList<>();
+            tags.add("ok");                        // the object can change
+        notes:
+          - { kind: remember, text: "var works only for local variables with a starting value. The type is still fixed at compile time." }
+          - { kind: tip, text: "final fixes the reference, not the object. List.copyOf (Java 10+) gives a list that cannot change." }
+        tags: [var, final, inference]
+
+  - id: strings
+    title: Strings
+    summary: Immutable text, efficient building and multi-line literals.
+    blocks:
+      - id: string-methods
+        title: String methods
+        summary: The methods used most, each returning a new value.
+        quick:
+          language: java
+          code: |
+            String s = "  Hello, Java  ";
+            s.trim();                     // Unicode-aware in 11+: strip()
+            s.length();
+            s.trim().charAt(0);           // 'H'
+            s.contains("Java");           // true
+            s.indexOf("Java");            // 9, or -1 when missing
+            s.trim().substring(0, 5);     // "Hello", end is excluded
+            s.replace("Java", "World");
+            "a,b,,c".split(",");          // [a, b, , c]
+            String.join("-", "a", "b");   // "a-b"
+            String.format("%s is %d", "Asha", 30);
+            "abc".compareTo("abd");       // negative: comes before
+            "ABC".equalsIgnoreCase("abc");
+            "x".isEmpty();                // 11+: isBlank()
+        notes:
+          - { kind: remember, text: "Strings never change. s.trim() does nothing unless you use what it returns." }
+          - { kind: warning, text: "split takes a regular expression, so a dot must be written as split(\"\\\\.\")." }
+        tags: [string, substring, split, format]
+      - id: string-builder
+        title: StringBuilder and the string pool
+        summary: Build text in loops without creating a copy each time.
+        quick:
+          language: java
+          code: |
+            StringBuilder sb = new StringBuilder();
+            sb.append("a").append(1).append('c');  // a1c
+            sb.insert(0, "x");                     // xa1c
+            sb.deleteCharAt(sb.length() - 1);      // xa1
+            sb.setLength(2);                       // xa
+            sb.reverse();                          // ax
+            String result = sb.toString();
+        detailed:
+          language: java
+          code: |
+            public class Main {
+                public static void main(String[] args) {
+                    String a = "java";
+                    String b = "java";              // same pooled object
+                    String c = new String("java");  // a separate object
+
+                    System.out.println(a == b);
+                    System.out.println(a == c);
+                    System.out.println(a.equals(c));
+                    System.out.println(a == c.intern());
+
+                    StringBuilder csv = new StringBuilder();
+                    for (int i = 1; i <= 3; i++) {
+                        if (csv.length() > 0) csv.append(',');
+                        csv.append(i);
+                    }
+                    System.out.println(csv);
+                }
+            }
+          output: |
+            true
+            false
+            true
+            true
+            1,2,3
+        notes:
+          - { kind: performance, text: "Using + in a loop copies the text each time, which is O(n²). StringBuilder is O(n)." }
+          - { kind: remember, text: "StringBuffer is the synchronized, slower version. It is rarely needed." }
+        tags: [stringbuilder, pool, intern, performance]
+      - id: text-blocks
+        title: Text blocks
+        summary: Multi-line strings that keep their shape.
+        since: Java 15+
+        quick:
+          language: java
+          code: |
+            String json = """
+                {
+                  "name": "Asha",
+                  "role": "admin"
+                }
+                """;
+            String query = """
+                SELECT id, name
+                FROM users
+                WHERE active = true""";     // no final line break
+        notes:
+          - { kind: remember, text: "Indentation shared by every line, including the closing quotes, is removed." }
+        tags: [text-block, json, multiline]
+
+  - id: control-flow
+    title: Control flow
+    summary: Choosing and repeating.
+    blocks:
+      - id: switch-expressions
+        title: Switch
+        summary: The Java 8 statement and the newer expression.
+        since: Java 14+ for arrows
+        quick:
+          language: java
+          code: |
+            int day = 6;
+            String kind;
+            switch (day) {                 // Java 8
+                case 6:
+                case 7:
+                    kind = "weekend";
+                    break;                 // without it, the next case runs
+                default:
+                    kind = "weekday";
+            }
+
+            String kind2 = switch (day) {  // Java 14+
+                case 6, 7 -> "weekend";
+                default -> "weekday";
+            };
+        notes:
+          - { kind: warning, text: "A missing break in the old form runs into the next case. Arrow cases never do." }
+          - { kind: tip, text: "Use yield to return a value from a case that needs several statements." }
+        tags: [switch, case, yield]
+      - id: loops
+        title: Loops
+        summary: Index, for-each, while and labelled exits.
+        quick:
+          language: java
+          code: |
+            int[] nums = {3, 5, 8};
+            for (int i = 0; i < nums.length; i++) { nums[i] *= 2; }
+            for (int n : nums) { System.out.println(n); }
+
+            int lo = 0;
+            while (lo < 3) { lo++; }
+            do { lo--; } while (lo > 0);
+
+            outer:
+            for (int r = 0; r < 3; r++) {
+                for (int c = 0; c < 3; c++) {
+                    if (c == 1) continue;      // next column
+                    if (r == 2) break outer;   // leave both loops
+                }
+            }
+        notes:
+          - { kind: warning, text: "Removing from a list inside for-each throws ConcurrentModificationException. Use removeIf." }
+        tags: [for, while, break, continue]
+
+  - id: oop
+    title: Classes and types
+    summary: Classes, records, enums, interfaces and sealed types.
+    blocks:
+      - id: classes
+        title: Classes and constructors
+        summary: State, construction and static members.
+        quick:
+          language: java
+          code: |
+            class Account {
+                private static int count = 0;    // shared by all objects
+                private final String owner;
+                private long balance;
+
+                Account(String owner) { this(owner, 0); }
+                Account(String owner, long balance) {
+                    this.owner = owner;
+                    this.balance = balance;
+                    count++;
+                }
+                void deposit(long amount) {
+                    if (amount <= 0) throw new IllegalArgumentException();
+                    balance += amount;
+                }
+                long balance() { return balance; }
+                static int count() { return count; }
+            }
+        detailed:
+          language: java
+          code: |
+            public class Main {
+                static class Box { int value; }
+
+                static void change(Box box) { box.value = 5; }
+                static void replace(Box box) { box = new Box(); box.value = 9; }
+
+                static class Parent {
+                    Parent() { System.out.println("parent"); }
+                }
+                static class Child extends Parent {
+                    { System.out.println("initializer"); }
+                    Child() { System.out.println("child"); }
+                }
+
+                public static void main(String[] args) {
+                    Box box = new Box();
+                    change(box);
+                    System.out.println(box.value);
+                    replace(box);          // only the copy points elsewhere
+                    System.out.println(box.value);
+                    new Child();
+                }
+            }
+          output: |
+            5
+            5
+            parent
+            initializer
+            child
+        notes:
+          - { kind: remember, text: "Java always passes by value. For objects, the value copied is the reference." }
+          - { kind: practice, text: "Make fields private and final by default, then open up only what must change." }
+        tags: [class, constructor, static, pass-by-value]
+      - id: records
+        title: Records
+        summary: Short, immutable data carriers.
+        since: Java 16+
+        quick:
+          language: java
+          code: |
+            record Point(int x, int y) {
+                public Point {                      // compact constructor
+                    if (x < 0) throw new IllegalArgumentException("x");
+                }
+                double length() { return Math.sqrt(x * x + y * y); }
+            }
+
+            Point p = new Point(3, 4);
+            p.x();                                  // 3, no "get"
+            p.length();                             // 5.0
+            p.equals(new Point(3, 4));              // true
+            p.toString();                           // Point[x=3, y=4]
+        notes:
+          - { kind: remember, text: "A record gives you the constructor, accessors, equals, hashCode and toString." }
+          - { kind: warning, text: "Only the fields are final. Copy a list in the constructor with List.copyOf to protect it." }
+          - { kind: tip, text: "For Java 8, write a final class with private final fields, equals and hashCode." }
+        tags: [record, immutable, dto]
+      - id: enums
+        title: Enums
+        summary: A fixed set of objects that can hold data and behaviour.
+        quick:
+          language: java
+          code: |
+            enum Level {
+                LOW(1), HIGH(10);
+                private final int weight;
+                Level(int weight) { this.weight = weight; }
+                int weight() { return weight; }
+            }
+
+            Level.valueOf("HIGH").weight();   // 10
+            Level.LOW.name();                 // "LOW"
+            Level.values().length;            // 2
+            Level.LOW == Level.LOW;           // true, == is safe
+            Map<Level, String> m = new EnumMap<>(Level.class);
+        notes:
+          - { kind: practice, text: "Store name(), not ordinal(). Reordering the constants changes every ordinal." }
+          - { kind: tip, text: "A one-value enum is the simplest thread-safe singleton." }
+        tags: [enum, enummap, singleton]
+      - id: interfaces
+        title: Interfaces and abstract classes
+        summary: Contracts, shared code and which one to choose.
+        quick:
+          language: java
+          code: |
+            interface Notifier {
+                void send(String message);              // must implement
+                default void ping() { send("ping"); }   // Java 8+
+                static Notifier console() { return System.out::println; }
+            }
+
+            abstract class Job {
+                private int runs;                       // state is allowed
+                final void run() { runs++; execute(); } // fixed steps
+                protected abstract void execute();      // subclass fills in
+            }
+
+            class Email implements Notifier {
+                @Override public void send(String m) { /* ... */ }
+            }
+        notes:
+          - { kind: remember, text: "A class extends one class but implements many interfaces." }
+          - { kind: practice, text: "Prefer an interface plus composition. Use an abstract class for shared state or fixed steps." }
+          - { kind: tip, text: "Always add @Override, so a typing mistake becomes a compile error." }
+        tags: [interface, abstract, default-method, override]
+      - id: sealed-types
+        title: Sealed types and pattern matching
+        summary: Limit who may implement a type, then switch over every case.
+        since: Java 21+ for switch patterns
+        quick:
+          language: java
+          code: |
+            sealed interface Shape permits Circle, Square {}
+            record Circle(double r) implements Shape {}
+            record Square(double side) implements Shape {}
+
+            static double area(Shape shape) {
+                return switch (shape) {
+                    case Circle c -> Math.PI * c.r() * c.r();
+                    case Square(double side) -> side * side;
+                };                                   // no default needed
+            }
+
+            Object o = "text";
+            if (o instanceof String s && !s.isEmpty()) { // Java 16+
+                System.out.println(s.length());
+            }
+        notes:
+          - { kind: remember, text: "Sealed types arrived in Java 17. The compiler reports a missing case when you add a type." }
+          - { kind: tip, text: "Java 8 code uses instanceof and a cast, or a method on each class." }
+        tags: [sealed, instanceof, pattern-matching]
+
+  - id: generics
+    title: Generics
+    summary: Type safety without repeating code.
+    blocks:
+      - id: generic-types
+        title: Generic methods and wildcards
+        summary: Bounds, and when to use extends or super.
+        quick:
+          language: java
+          code: |
+            static <T extends Comparable<T>> T max(List<T> list) {
+                T best = list.get(0);
+                for (T item : list) {
+                    if (item.compareTo(best) > 0) best = item;
+                }
+                return best;
+            }
+
+            // Producer extends: read from it
+            static double sum(List<? extends Number> source) {
+                double total = 0;
+                for (Number n : source) total += n.doubleValue();
+                return total;
+            }
+            // Consumer super: write to it
+            static void fill(List<? super Integer> target) { target.add(1); }
+        notes:
+          - { kind: remember, text: "PECS: producer extends, consumer super." }
+          - { kind: remember, text: "Type arguments are erased at run time, so new T() and instanceof List<String> do not work." }
+          - { kind: warning, text: "List<Integer> is not a List<Number>, even though Integer is a Number." }
+        tags: [generics, wildcard, pecs, erasure]
+
+  - id: collections
+    title: Collections
+    summary: Choosing, using and sorting lists, maps, sets and queues.
+    blocks:
+      - id: lists
+        title: Lists and arrays
+        summary: Create, read, change and convert.
+        quick:
+          language: java
+          code: |
+            int[] raw = {3, 1, 2};
+            Arrays.sort(raw);                       // [1, 2, 3]
+            int[] copy = Arrays.copyOf(raw, 5);     // [1, 2, 3, 0, 0]
+
+            List<String> list = new ArrayList<>(Arrays.asList("b", "a"));
+            list.add("c");
+            list.set(0, "z");
+            list.remove("a");                       // by value
+            list.remove(0);                         // by index
+            list.contains("c");                     // O(n)
+            list.removeIf(s -> s.startsWith("x"));
+            String[] array = list.toArray(new String[0]);
+
+            List<String> fixed = List.of("a", "b"); // Java 9+, immutable
+        notes:
+          - { kind: warning, text: "On List<Integer>, remove(1) removes index 1. Use remove(Integer.valueOf(1)) for the value." }
+          - { kind: warning, text: "Arrays.asList has a fixed size: set works, add and remove throw." }
+          - { kind: performance, text: "ArrayList beats LinkedList in almost every case, because its data sits together in memory." }
+        tags: [arraylist, array, list, immutable]
+      - id: maps
+        title: Maps and sets
+        summary: Lookups, counting and grouping without null checks.
+        quick:
+          language: java
+          code: |
+            Map<String, Integer> count = new HashMap<>();
+            count.put("a", 1);
+            count.getOrDefault("b", 0);              // 0
+            count.merge("a", 1, Integer::sum);       // a = 2
+            count.putIfAbsent("c", 5);
+            for (Map.Entry<String, Integer> e : count.entrySet()) {
+                System.out.println(e.getKey() + "=" + e.getValue());
+            }
+
+            Map<Integer, List<String>> byLength = new TreeMap<>();
+            byLength.computeIfAbsent(3, k -> new ArrayList<>()).add("cat");
+
+            Set<Integer> seen = new HashSet<>();
+            boolean isNew = seen.add(7);             // false if present
+        detailed:
+          language: java
+          code: |
+            import java.util.*;
+
+            public class Main {
+                public static void main(String[] args) {
+                    Map<Character, Integer> count = new LinkedHashMap<>();
+                    for (char c : "banana".toCharArray()) {
+                        count.merge(c, 1, Integer::sum);
+                    }
+                    System.out.println(count);        // insertion order
+
+                    TreeMap<Integer, String> grades = new TreeMap<>();
+                    grades.put(0, "F");
+                    grades.put(50, "C");
+                    grades.put(80, "A");
+                    System.out.println(grades.floorEntry(72).getValue());
+                    System.out.println(grades.headMap(80));
+
+                    Map<String, Integer> cache =
+                            new LinkedHashMap<String, Integer>(16, 0.75f, true) {
+                        @Override
+                        protected boolean removeEldestEntry(
+                                Map.Entry<String, Integer> eldest) {
+                            return size() > 2;        // tiny LRU cache
+                        }
+                    };
+                    cache.put("a", 1);
+                    cache.put("b", 2);
+                    cache.get("a");                   // a is now the newest
+                    cache.put("c", 3);                // b is dropped
+                    System.out.println(cache.keySet());
+                }
+            }
+          output: |
+            {b=1, a=3, n=2}
+            C
+            {0=F, 50=C}
+            [a, c]
+        notes:
+          - { kind: remember, text: "HashMap has no order, LinkedHashMap keeps insertion order and TreeMap sorts by key." }
+          - { kind: performance, text: "HashMap get and put are O(1) on average. TreeMap operations are O(log n)." }
+          - { kind: warning, text: "HashMap is not thread-safe. Use ConcurrentHashMap when threads share it." }
+        tags: [hashmap, treemap, linkedhashmap, hashset, lru]
+      - id: equals-and-hashcode
+        title: equals and hashCode
+        summary: The contract every hash key must follow.
+        quick:
+          language: java
+          code: |
+            final class UserId {
+                private final String value;
+                UserId(String value) {
+                    this.value = Objects.requireNonNull(value);
+                }
+                @Override public boolean equals(Object o) {
+                    if (this == o) return true;
+                    if (!(o instanceof UserId)) return false;
+                    return value.equals(((UserId) o).value);
+                }
+                @Override public int hashCode() {
+                    return Objects.hash(value);
+                }
+            }
+        detailed:
+          language: java
+          code: |
+            import java.util.*;
+
+            public class Main {
+                static class Key {
+                    int id;
+                    Key(int id) { this.id = id; }
+                    @Override public boolean equals(Object o) {
+                        return o instanceof Key && ((Key) o).id == id;
+                    }
+                    @Override public int hashCode() {
+                        return Integer.hashCode(id);
+                    }
+                }
+
+                public static void main(String[] args) {
+                    Map<Key, String> map = new HashMap<>();
+                    Key key = new Key(1);
+                    map.put(key, "one");
+                    System.out.println(map.get(new Key(1)));
+
+                    key.id = 2;                      // a key must not change
+                    System.out.println(map.get(key));
+                    System.out.println(map.get(new Key(1)));
+                    System.out.println(map.size());  // still there, but lost
+                }
+            }
+          output: |
+            one
+            null
+            null
+            1
+        notes:
+          - { kind: remember, text: "Equal objects must have equal hash codes. Unequal objects may share one." }
+          - { kind: warning, text: "Changing a key after inserting it makes the entry unreachable. Use immutable keys." }
+        tags: [equals, hashcode, contract, hashmap]
+      - id: queues
+        title: Queues, stacks and heaps
+        summary: ArrayDeque and PriorityQueue cover most problems.
+        quick:
+          language: java
+          code: |
+            Deque<Integer> stack = new ArrayDeque<>();
+            stack.push(1);
+            stack.push(2);
+            stack.peek();                       // 2
+            stack.pop();                        // 2
+
+            Queue<Integer> queue = new ArrayDeque<>();
+            queue.offer(1);
+            queue.offer(2);
+            queue.poll();                       // 1, or null when empty
+
+            PriorityQueue<Integer> min = new PriorityQueue<>();
+            PriorityQueue<Integer> max =
+                new PriorityQueue<>(Comparator.reverseOrder());
+            min.addAll(Arrays.asList(5, 1, 3));
+            min.poll();                         // 1
+        notes:
+          - { kind: practice, text: "Use ArrayDeque, not Stack. Stack is old and synchronized." }
+          - { kind: performance, text: "PriorityQueue: offer and poll are O(log n), peek is O(1) and remove(Object) is O(n)." }
+          - { kind: warning, text: "ArrayDeque does not accept null. Iterating a PriorityQueue is not in sorted order." }
+        tags: [deque, stack, queue, priorityqueue, heap]
+      - id: sorting
+        title: Sorting and comparators
+        summary: Natural order, custom order and tie-breakers.
+        quick:
+          language: java
+          code: |
+            List<String> words = Arrays.asList("pear", "fig", "apple");
+            Collections.sort(words);                   // natural order
+            words.sort(Comparator.comparing(String::length)
+                .thenComparing(Comparator.naturalOrder()));
+            words.sort(Comparator.reverseOrder());
+
+            int[][] intervals = {{5, 6}, {1, 4}};
+            Arrays.sort(intervals, (a, b) -> Integer.compare(a[0], b[0]));
+
+            int at = Arrays.binarySearch(new int[]{1, 3, 5}, 3);  // 1
+        notes:
+          - { kind: warning, text: "Never write (a, b) -> a - b. It overflows for large values; use Integer.compare." }
+          - { kind: remember, text: "Sorting objects is stable. Sorting primitive arrays is not, though you cannot tell." }
+        tags: [sort, comparator, comparable, binarysearch]
+
+  - id: exceptions
+    title: Exceptions
+    summary: Signal, handle and clean up after failures.
+    blocks:
+      - id: exception-handling
+        title: try, catch and resources
+        summary: Checked and unchecked exceptions, and automatic closing.
+        quick:
+          language: java
+          code: |
+            static String firstLine(Path path) {
+                try (BufferedReader in = Files.newBufferedReader(path)) {
+                    return in.readLine();         // closed automatically
+                } catch (NoSuchFileException e) { // most specific first
+                    return "";
+                } catch (IOException e) {
+                    throw new UncheckedIOException("Read " + path, e);
+                } finally {
+                    System.out.println("done");   // always runs
+                }
+            }
+
+            class NotFoundException extends RuntimeException {
+                NotFoundException(String id) { super("No user " + id); }
+            }
+        detailed:
+          language: java
+          code: |
+            public class Main {
+                static class Resource implements AutoCloseable {
+                    private final String name;
+                    Resource(String name) {
+                        this.name = name;
+                        System.out.println("open " + name);
+                    }
+                    @Override public void close() {
+                        System.out.println("close " + name);
+                    }
+                }
+
+                public static void main(String[] args) {
+                    try (Resource a = new Resource("a");
+                         Resource b = new Resource("b")) {
+                        throw new IllegalStateException("work failed");
+                    } catch (IllegalStateException e) {
+                        System.out.println("caught " + e.getMessage());
+                    } finally {
+                        System.out.println("finally");
+                    }
+                }
+            }
+          output: |
+            open a
+            open b
+            close b
+            close a
+            caught work failed
+            finally
+        notes:
+          - { kind: remember, text: "Checked exceptions must be caught or declared. RuntimeException and Error need neither." }
+          - { kind: practice, text: "When you wrap an exception, pass the original as the cause, or its stack trace is lost." }
+          - { kind: warning, text: "A return inside finally hides both the exception and the earlier return value." }
+        tags: [exception, try-with-resources, finally, checked]
+
+  - id: functional
+    title: Lambdas and streams
+    summary: Pass behaviour around and process data in steps.
+    blocks:
+      - id: lambdas
+        title: Lambdas and functional interfaces
+        summary: The standard interfaces, with lambdas and method references.
+        quick:
+          language: java
+          code: |
+            Predicate<String> empty = s -> s.isEmpty();     // T -> boolean
+            Function<String, Integer> size = String::length; // T -> R
+            Supplier<List<String>> make = ArrayList::new;    // () -> T
+            Consumer<String> print = System.out::println;    // T -> void
+            BinaryOperator<Integer> add = Integer::sum;      // (T, T) -> T
+
+            empty.negate().test("a");                        // true
+            size.andThen(n -> n * 2).apply("abc");           // 6
+
+            @FunctionalInterface
+            interface Rule { boolean allows(int age); }
+            Rule adult = age -> age >= 18;
+            adult.allows(20);                                // true
+        notes:
+          - { kind: remember, text: "A lambda can use only local variables that are never reassigned." }
+          - { kind: tip, text: "In a lambda, this means the enclosing object. In an anonymous class, it means that class." }
+        tags: [lambda, function, predicate, method-reference]
+      - id: streams
+        title: Streams
+        summary: Source, lazy steps, then one final operation.
+        quick:
+          language: java
+          code: |
+            List<Integer> nums = Arrays.asList(5, 2, 8, 2, 9);
+
+            List<Integer> evens = nums.stream()
+                .filter(n -> n % 2 == 0)
+                .distinct()
+                .sorted()
+                .collect(Collectors.toList());     // [2, 8]
+
+            int sum = nums.stream().mapToInt(Integer::intValue).sum();
+            boolean any = nums.stream().anyMatch(n -> n > 8);
+            int product = nums.stream().reduce(1, (a, b) -> a * b);
+
+            List<List<Integer>> nested =
+                Arrays.asList(Arrays.asList(1, 2), Arrays.asList(3));
+            nested.stream().flatMap(List::stream).count();   // 3
+            IntStream.rangeClosed(1, 5).sum();               // 15
+        detailed:
+          language: java
+          code: |
+            import java.util.*;
+            import java.util.stream.*;
+
+            public class Main {
+                public static void main(String[] args) {
+                    Optional<String> first = Stream.of("a", "bb", "cc", "dd")
+                        .filter(s -> {
+                            System.out.println("filter " + s);
+                            return s.length() == 2;
+                        })
+                        .map(s -> {
+                            System.out.println("map " + s);
+                            return s.toUpperCase();
+                        })
+                        .findFirst();
+                    System.out.println(first.get());
+
+                    Stream<Integer> once = Stream.of(1, 2);
+                    once.count();
+                    try {
+                        once.count();
+                    } catch (IllegalStateException e) {
+                        System.out.println("a stream works only once");
+                    }
+                }
+            }
+          output: |
+            filter a
+            filter bb
+            map bb
+            BB
+            a stream works only once
+        notes:
+          - { kind: remember, text: "Nothing runs until the final operation, and each element goes through all steps in turn." }
+          - { kind: warning, text: "Do not change outside variables from a stream. Collect a result instead." }
+          - { kind: performance, text: "parallelStream helps only with large, CPU-heavy work. It shares one common thread pool." }
+        tags: [stream, filter, map, reduce, flatmap, lazy]
+      - id: collectors
+        title: Collectors
+        summary: Group, count, partition and join.
+        quick:
+          language: java
+          code: |
+            List<String> words = Arrays.asList("fig", "kiwi", "pear", "fig");
+
+            Map<Integer, List<String>> byLength = words.stream()
+                .collect(Collectors.groupingBy(String::length));
+            Map<String, Long> counts = words.stream().collect(
+                Collectors.groupingBy(w -> w, Collectors.counting()));
+            Map<Boolean, List<String>> parts = words.stream()
+                .collect(Collectors.partitioningBy(w -> w.length() > 3));
+            String joined = words.stream()
+                .collect(Collectors.joining(", ", "[", "]"));
+            Map<String, Integer> lengths = words.stream().collect(
+                Collectors.toMap(w -> w, String::length, (a, b) -> a));
+        detailed:
+          language: java
+          code: |
+            import java.util.*;
+            import java.util.stream.*;
+
+            public class Main {
+                static class Employee {
+                    final String name, team;
+                    final int salary;
+                    Employee(String name, String team, int salary) {
+                        this.name = name;
+                        this.team = team;
+                        this.salary = salary;
+                    }
+                }
+
+                public static void main(String[] args) {
+                    List<Employee> staff = Arrays.asList(
+                        new Employee("Asha", "Core", 90),
+                        new Employee("Ravi", "Core", 70),
+                        new Employee("Meera", "Data", 80));
+
+                    Map<String, Double> average = staff.stream()
+                        .collect(Collectors.groupingBy(
+                            e -> e.team, TreeMap::new,
+                            Collectors.averagingInt(e -> e.salary)));
+                    System.out.println(average);
+
+                    String second = staff.stream()
+                        .sorted(Comparator.comparingInt(
+                            (Employee e) -> e.salary).reversed())
+                        .skip(1)
+                        .findFirst()
+                        .map(e -> e.name)
+                        .orElse("none");
+                    System.out.println(second);
+                }
+            }
+          output: |
+            {Core=80.0, Data=80.0}
+            Meera
+        notes:
+          - { kind: warning, text: "toMap throws on a duplicate key unless you pass a merge function." }
+          - { kind: tip, text: "Pass TreeMap::new or LinkedHashMap::new to groupingBy when order matters." }
+        tags: [collectors, groupingby, partitioningby, tomap]
+      - id: optional
+        title: Optional
+        summary: A return value that may be missing.
+        quick:
+          language: java
+          code: |
+            Optional<String> name = Optional.ofNullable(null);
+
+            name.isPresent();                        // false
+            name.orElse("guest");                    // "guest"
+            name.orElseGet(() -> "computed");        // runs when empty
+            name.map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .ifPresent(System.out::println);
+            Optional.of("a").orElseThrow(IllegalStateException::new);
+        notes:
+          - { kind: practice, text: "Use Optional for return values, not for fields, parameters or lists." }
+          - { kind: performance, text: "orElse always evaluates its argument. orElseGet runs only when the value is missing." }
+        tags: [optional, "null", orelse]
+
+  - id: concurrency
+    title: Concurrency
+    summary: Run work in parallel and share data safely.
+    blocks:
+      - id: executors
+        title: Threads and executors
+        summary: Submit tasks to a pool instead of creating threads.
+        quick:
+          language: java
+          code: |
+            ExecutorService pool = Executors.newFixedThreadPool(4);
+            Future<Integer> answer = pool.submit(() -> 6 * 7);
+            answer.get(1, TimeUnit.SECONDS);     // 42, waits up to 1 s
+
+            pool.invokeAll(Arrays.asList(() -> 1, () -> 2));
+
+            pool.shutdown();                     // accept no new tasks
+            if (!pool.awaitTermination(5, TimeUnit.SECONDS)) {
+                pool.shutdownNow();              // interrupt what is left
+            }
+        detailed:
+          language: java
+          code: |
+            import java.util.concurrent.*;
+
+            public class Main {
+                public static void main(String[] args) throws Exception {
+                    ThreadPoolExecutor pool = new ThreadPoolExecutor(
+                        1, 1,                              // core, maximum
+                        0L, TimeUnit.MILLISECONDS,
+                        new ArrayBlockingQueue<>(1),       // bounded queue
+                        new ThreadPoolExecutor.AbortPolicy());
+
+                    CountDownLatch release = new CountDownLatch(1);
+                    pool.submit(() -> { release.await(); return null; });
+                    pool.submit(() -> System.out.println("queued task ran"));
+                    try {
+                        pool.submit(() -> System.out.println("never"));
+                    } catch (RejectedExecutionException e) {
+                        System.out.println("rejected: pool and queue are full");
+                    }
+                    release.countDown();
+                    pool.shutdown();
+                    pool.awaitTermination(5, TimeUnit.SECONDS);
+                }
+            }
+          output: |
+            rejected: pool and queue are full
+            queued task ran
+        notes:
+          - { kind: warning, text: "newFixedThreadPool has an unlimited queue. In production, set a bounded queue yourself." }
+          - { kind: remember, text: "A pool adds threads beyond its core size only when the queue is full." }
+          - { kind: practice, text: "After catching InterruptedException, call Thread.currentThread().interrupt()." }
+        tags: [executor, thread-pool, future, shutdown]
+      - id: shared-state
+        title: Locks, volatile and atomics
+        summary: Three ways to share data, from strongest to lightest.
+        quick:
+          language: java
+          code: |
+            class Counter {
+                private final Object lock = new Object();
+                private int guarded;
+                private final AtomicInteger atomic = new AtomicInteger();
+                private volatile boolean stopped;   // visible to all threads
+
+                void add() {
+                    synchronized (lock) { guarded++; }
+                    atomic.incrementAndGet();
+                }
+                int guarded() { synchronized (lock) { return guarded; } }
+                void stop() { stopped = true; }
+            }
+
+            ReentrantLock lock = new ReentrantLock();
+            lock.lock();
+            try { /* critical section */ } finally { lock.unlock(); }
+        detailed:
+          language: java
+          code: |
+            import java.util.concurrent.*;
+            import java.util.concurrent.atomic.*;
+
+            public class Main {
+                public static void main(String[] args) throws Exception {
+                    AtomicInteger atomic = new AtomicInteger();
+                    ConcurrentHashMap<String, Integer> hits =
+                        new ConcurrentHashMap<>();
+                    ExecutorService pool = Executors.newFixedThreadPool(4);
+                    for (int i = 0; i < 1000; i++) {
+                        pool.submit(() -> {
+                            atomic.incrementAndGet();
+                            hits.merge("home", 1, Integer::sum);
+                        });
+                    }
+                    pool.shutdown();
+                    pool.awaitTermination(5, TimeUnit.SECONDS);
+                    System.out.println(atomic.get());
+                    System.out.println(hits.get("home"));
+                }
+            }
+          output: |
+            1000
+            1000
+        notes:
+          - { kind: warning, text: "volatile makes writes visible but does not make count++ safe. That is a read, an add and a write." }
+          - { kind: practice, text: "Take several locks in the same order everywhere to avoid deadlock." }
+          - { kind: tip, text: "ReentrantLock adds tryLock with a timeout, fairness and several conditions." }
+        tags: [synchronized, volatile, atomic, lock, deadlock]
+      - id: completable-future
+        title: CompletableFuture
+        summary: Combine asynchronous steps without blocking between them.
+        quick:
+          language: java
+          code: |
+            CompletableFuture<Integer> price =
+                CompletableFuture.supplyAsync(() -> 100);
+            CompletableFuture<Integer> tax =
+                CompletableFuture.supplyAsync(() -> 18);
+
+            int total = price
+                .thenCombine(tax, Integer::sum)      // both results
+                .thenApply(sum -> sum * 2)           // change the value
+                .exceptionally(error -> 0)           // fallback
+                .join();                             // 236
+
+            CompletableFuture.allOf(price, tax).join();
+        notes:
+          - { kind: remember, text: "thenApply maps a value. thenCompose chains a step that itself returns a future." }
+          - { kind: practice, text: "Pass your own executor for blocking calls. The default is the shared common pool." }
+        tags: [completablefuture, async, thencompose]
+      - id: virtual-threads
+        title: Virtual threads
+        summary: Cheap threads for work that mostly waits.
+        since: Java 21+
+        quick:
+          language: java
+          code: |
+            Thread t = Thread.ofVirtual().start(() -> System.out.println("hi"));
+            t.join();
+
+            try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+                for (int i = 0; i < 10_000; i++) {
+                    pool.submit(() -> { Thread.sleep(10); return null; });
+                }
+            }                                // close() waits for every task
+        notes:
+          - { kind: remember, text: "They help with waiting on networks and disks, not with CPU-heavy work." }
+          - { kind: warning, text: "Do not pool them. Limit access to a scarce resource with a Semaphore instead." }
+        tags: [virtual-thread, loom, blocking-io]
+
+  - id: libraries
+    title: Dates and files
+    summary: The two standard APIs used in almost every service.
+    blocks:
+      - id: dates
+        title: Date and time
+        summary: Immutable java.time types for moments, dates and lengths.
+        quick:
+          language: java
+          code: |
+            LocalDate date = LocalDate.of(2026, 1, 31);
+            date.plusMonths(1);                          // 2026-02-28
+            date.getDayOfWeek();                         // SATURDAY
+            ChronoUnit.DAYS.between(date, LocalDate.of(2026, 3, 1)); // 29
+
+            Instant now = Instant.now();                 // a moment, in UTC
+            ZonedDateTime delhi = now.atZone(ZoneId.of("Asia/Kolkata"));
+            Duration.ofMinutes(90).toHours();            // 1
+
+            DateTimeFormatter f = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+            date.format(f);                              // 31/01/2026
+            LocalDate.parse("31/01/2026", f);
+        notes:
+          - { kind: practice, text: "Store an Instant in UTC and convert to a time zone only for display." }
+          - { kind: warning, text: "In a pattern, MM is month and mm is minutes. YYYY is the week-based year; use yyyy." }
+          - { kind: remember, text: "DateTimeFormatter is thread-safe. The old SimpleDateFormat is not." }
+        tags: [localdate, instant, duration, formatter]
+      - id: files
+        title: Files and paths
+        summary: Read, write and walk with java.nio.file.
+        quick:
+          language: java
+          code: |
+            Path path = Files.createTempFile("demo", ".txt");
+            Files.write(path, Arrays.asList("one", "two"));
+
+            List<String> lines = Files.readAllLines(path);   // small files
+            try (Stream<String> stream = Files.lines(path)) { // large files
+                stream.filter(s -> s.startsWith("t")).count(); // 1
+            }
+            Files.exists(path);
+            Files.size(path);
+            Files.copy(path, Paths.get(path + ".bak"),
+                StandardCopyOption.REPLACE_EXISTING);
+            Files.deleteIfExists(path);
+        notes:
+          - { kind: warning, text: "Files.lines and Files.walk keep a file open. Put them in try-with-resources." }
+          - { kind: tip, text: "Java 11+ adds Files.readString and Files.writeString." }
+        tags: [files, path, nio, readalllines]
+
+questions:
+  - id: q-hashmap-internals
+    question: How does HashMap work internally?
+    level: intermediate
+    blockIds: [maps, equals-and-hashcode]
+    tags: [collections, hashmap]
+    followUps:
+      - Why must the table size be a power of two?
+      - What changes if two threads write at the same time?
+    answer: |
+      A `HashMap` is an array of buckets. `put` takes the key's `hashCode()`, mixes its high bits into its low bits, and uses the result to pick a bucket. Within the bucket it compares keys with `equals`.
+
+      Keys that land in the same bucket form a linked list. Since Java 8, a list that grows past 8 entries becomes a red-black tree once the table has at least 64 buckets, so the worst case improves from O(n) to O(log n).
+
+      When the number of entries passes capacity × load factor (16 × 0.75 = 12 by default), the table doubles and entries are spread again.
+  - id: q-equals-hashcode
+    question: What happens if you override equals but not hashCode?
+    level: beginner
+    blockIds: [equals-and-hashcode]
+    tags: [collections, contract]
+    followUps: ["Can two unequal objects have the same hash code?"]
+    answer: |
+      Two equal objects will usually have different hash codes, because the default one does not look at your fields. A `HashMap` or `HashSet` then searches the wrong bucket, so `get` returns `null` and duplicates appear in a set.
+
+      The rule is: equal objects must return equal hash codes. The reverse is not required.
+  - id: q-string-immutable
+    question: Why are strings immutable in Java?
+    level: beginner
+    blockIds: [string-builder, string-methods]
+    tags: [strings]
+    followUps: ["How many objects does new String(\"a\") create?"]
+    answer: |
+      Four reasons work well together:
+
+      - **Sharing:** the string pool can reuse one object for equal literals.
+      - **Safety:** a file path or class name cannot change after it has been checked.
+      - **Hashing:** the hash code can be cached, which makes strings good map keys.
+      - **Threads:** an object that never changes can be shared without locks.
+  - id: q-pass-by-value
+    question: Is Java pass-by-value or pass-by-reference?
+    level: beginner
+    blockIds: [classes]
+    tags: [basics]
+    answer: |
+      Always pass-by-value. For an object, the value that is copied is the reference.
+
+      So a method can change the object that the caller sees, but assigning a new object to the parameter has no effect on the caller. That is why a `swap(a, b)` method cannot work in Java.
+  - id: q-arraylist-linkedlist
+    question: When would you choose LinkedList over ArrayList?
+    level: beginner
+    blockIds: [lists, queues]
+    tags: [collections]
+    followUps: ["What does ArrayList do when it is full?"]
+    answer: |
+      Almost never. `ArrayList` reads by index in O(1), and its data sits together in memory, so scanning is fast. `LinkedList` inserts in O(1) only when you already hold the position; finding that position is O(n).
+
+      For adding and removing at both ends, `ArrayDeque` is faster than `LinkedList` as well.
+  - id: q-interface-abstract
+    question: How do you choose between an interface and an abstract class?
+    level: beginner
+    blockIds: [interfaces]
+    tags: [oop]
+    followUps: ["What happens when two interfaces have the same default method?"]
+    answer: |
+      Use an **interface** to describe what something can do. A class can implement many, and since Java 8 an interface can carry default methods, but it cannot hold per-object state.
+
+      Use an **abstract class** when related classes share fields, constructors or a fixed sequence of steps with a few parts left open.
+
+      My default is an interface with composition, because it keeps classes loosely tied and easy to test.
+  - id: q-checked-unchecked
+    question: What is the difference between checked and unchecked exceptions?
+    level: beginner
+    blockIds: [exception-handling]
+    tags: [exceptions]
+    answer: |
+      The compiler makes you catch or declare **checked** exceptions such as `IOException`. **Unchecked** ones extend `RuntimeException`, for example `NullPointerException`, and need neither.
+
+      Use checked exceptions when the caller can reasonably recover. Use unchecked ones for programming mistakes, or when most callers could only pass the failure on. Spring wraps database errors in unchecked exceptions for that reason.
+  - id: q-try-resources
+    question: In what order are things closed in try-with-resources, and what if close fails?
+    level: intermediate
+    blockIds: [exception-handling]
+    tags: [exceptions]
+    answer: |
+      Resources close in the reverse of the order they were opened, before any `catch` or `finally` block runs.
+
+      If the body throws and `close` throws too, the body's exception is the one you see. The other is attached to it and available from `getSuppressed()`. With a hand-written `finally`, the exception from `close` would hide the original.
+  - id: q-generics-erasure
+    question: What is type erasure, and what does it prevent?
+    level: intermediate
+    blockIds: [generic-types]
+    tags: [generics]
+    followUps: ["What is a bridge method?"]
+    answer: |
+      The compiler checks generic types and then removes them. At run time, `List<String>` and `List<Integer>` are both just `List`. This kept old code working when generics arrived in Java 5.
+
+      As a result you cannot write `new T()`, `new T[10]` or `x instanceof List<String>`, and you cannot overload two methods that differ only in their type arguments. Passing a `Class<T>` is the usual way around it.
+  - id: q-pecs
+    question: Explain "producer extends, consumer super".
+    level: advanced
+    blockIds: [generic-types]
+    tags: [generics]
+    answer: |
+      If a parameter **gives** you values, use `? extends T`: you can read each one as `T`, but you cannot add. If it **receives** values, use `? super T`: you can add a `T`, but you read back only `Object`.
+
+      `Collections.copy(List<? super T> dest, List<? extends T> src)` shows both. It lets you copy a `List<Integer>` into a `List<Number>`.
+  - id: q-stream-lazy
+    question: What does it mean that streams are lazy?
+    level: intermediate
+    blockIds: [streams]
+    tags: [streams]
+    followUps: ["Which operations need to see every element first?"]
+    answer: |
+      Steps such as `filter` and `map` only describe the work. Nothing runs until a final operation such as `collect` or `findFirst` asks for results.
+
+      Elements then go through the whole chain one at a time, so `findFirst` can stop early. `sorted` is an exception: it must read everything before it can pass on the first element.
+  - id: q-map-flatmap
+    question: What is the difference between map and flatMap?
+    level: beginner
+    blockIds: [streams]
+    tags: [streams]
+    answer: |
+      `map` turns each element into exactly one result. `flatMap` turns each element into a stream and joins those streams into one.
+
+      Given orders that each have a list of items, `map(Order::getItems)` gives a stream of lists, while `flatMap(o -> o.getItems().stream())` gives a stream of items.
+  - id: q-volatile-synchronized
+    question: How do volatile, synchronized and atomic classes differ?
+    level: intermediate
+    blockIds: [shared-state]
+    tags: [concurrency]
+    followUps: ["What does happens-before mean?", "Why does double-checked locking need volatile?"]
+    answer: |
+      - `volatile` guarantees that other threads see the latest write. It does not make several steps act as one.
+      - `synchronized` gives both visibility and mutual exclusion, so a whole block runs as one unit. Other threads wait.
+      - `AtomicInteger` and similar classes make single updates safe by using a compare-and-set instruction instead of a lock.
+
+      I would use `volatile` for a stop flag, an atomic for a counter, and a lock when several fields must change together.
+  - id: q-deadlock
+    question: What causes a deadlock, and how do you prevent one?
+    level: intermediate
+    blockIds: [shared-state]
+    tags: [concurrency]
+    followUps: ["How would you find a deadlock in a running service?"]
+    answer: |
+      Two threads each hold a lock that the other needs, so both wait forever.
+
+      The simplest prevention is to take locks in one fixed order everywhere, for example by account ID in a money transfer. Other options are `tryLock` with a timeout, holding locks for less time, or not sharing the state at all.
+
+      In a running service, `jstack <pid>` or `jcmd <pid> Thread.print` reports Java-level deadlocks.
+  - id: q-thread-pool-size
+    question: How do you size a thread pool?
+    level: advanced
+    blockIds: [executors, virtual-threads]
+    tags: [concurrency, performance]
+    followUps: ["What should happen when the queue is full?"]
+    answer: |
+      It depends on what the threads do:
+
+      - **CPU-heavy work:** about one thread per core. More only adds switching.
+      - **Mostly waiting:** about cores × (1 + wait time ÷ compute time). With 8 cores, 90 ms of waiting and 10 ms of computing, that is 80.
+
+      Treat this as a starting point and measure. Always bound the queue and decide what happens on overflow, because an unlimited queue turns overload into memory failure. With Java 21, virtual threads remove the sizing question for blocking work, though the database pool still limits you.
+  - id: q-concurrenthashmap
+    question: How does ConcurrentHashMap stay fast with many threads?
+    level: advanced
+    blockIds: [maps, shared-state]
+    tags: [concurrency, collections]
+    followUps: ["Why does it not allow null values?"]
+    answer: |
+      Reads normally take no lock. Since Java 8, a write to an empty bucket uses compare-and-set, and a write to a used bucket locks only that bucket. Threads working on different buckets do not block each other. Java 7 used a fixed set of segments instead.
+
+      Single operations are safe, but a `get` followed by a `put` is not. Use `merge`, `compute` or `putIfAbsent` so that the whole step is atomic.
+  - id: q-future-completable
+    question: What does CompletableFuture add over Future?
+    level: intermediate
+    blockIds: [completable-future, executors]
+    tags: [concurrency]
+    answer: |
+      With a plain `Future`, the only way to get the result is to wait in `get()`. `CompletableFuture` lets you say what happens next: change the result with `thenApply`, chain another call with `thenCompose`, join two with `thenCombine`, and recover with `exceptionally`.
+
+      Give it your own executor for blocking calls. Otherwise the work runs in the common pool, which the rest of the application shares.
+  - id: q-memory-areas
+    question: What is stored on the heap and what on the stack?
+    level: intermediate
+    blockIds: [classes]
+    tags: [jvm, memory]
+    followUps: ["How would you investigate a memory leak?"]
+    answer: |
+      The **heap** holds objects and arrays. All threads share it, and the garbage collector cleans it. Each thread has its own **stack**, with one frame per method call holding local variables and references.
+
+      Too much recursion gives `StackOverflowError`. A full heap gives `OutOfMemoryError`. Class metadata lives in Metaspace, outside the heap, since Java 8.
+  - id: q-gc-basics
+    question: How does garbage collection decide what to remove?
+    level: intermediate
+    blockIds: []
+    tags: [jvm, memory]
+    followUps: ["How do G1 and ZGC differ?"]
+    answer: |
+      The collector starts from roots such as thread stacks and static fields and follows every reference. Whatever it cannot reach is garbage, so objects that only refer to each other are still removed.
+
+      Most objects die young, so the heap is split into generations and the young part is collected often and cheaply. G1 has been the usual default since Java 9 and aims for a pause target. ZGC keeps pauses very short, in exchange for some throughput.
+  - id: q-singleton
+    question: How do you write a thread-safe singleton?
+    level: intermediate
+    blockIds: [enums, shared-state]
+    tags: [design-patterns]
+    followUps: ["Why do many teams avoid singletons?"]
+    answer: |
+      The shortest safe version is an enum with one value. The JVM creates it once, even with serialization or reflection.
+
+      If it must be created on first use, put the instance in a private static nested class. The JVM loads that class only when `getInstance()` first touches it, and class loading is thread-safe.
+
+      Double-checked locking also works, but the field must be `volatile`; otherwise another thread can see a partly built object.

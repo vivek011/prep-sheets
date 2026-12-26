@@ -1,0 +1,5 @@
+- { id: languages, name: Languages, description: Core syntax and standard libraries }
+- { id: frontend, name: Frontend, description: What runs in the browser }
+- { id: backend, name: Backend and APIs, description: "Servers, frameworks and protocols" }
+- { id: databases, name: Databases, description: Storing and querying data }
+- { id: devops, name: DevOps and tools, description: "Building, shipping and running software" }
