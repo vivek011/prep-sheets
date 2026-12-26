@@ -1,6 +1,7 @@
 import 'server-only';
 import { Marked } from 'marked';
 import { codeToHtml } from 'shiki';
+import { basePath } from '@/lib/base-path';
 
 const escapeHtml = (s: string) =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -41,7 +42,8 @@ export async function renderMarkdown(source: string): Promise<{ html: string; he
       },
       link({ href, tokens }) {
         const label = this.parser.parseInline(tokens);
-        return /^(https?:|mailto:|\/(?!\/)|#)/i.test(href) ? `<a href="${escapeHtml(href)}">${label}</a>` : label;
+        if (!/^(https?:|mailto:|\/(?!\/)|#)/i.test(href)) return label;
+        return `<a href="${escapeHtml(href.startsWith('/') ? basePath + href : href)}">${label}</a>`;
       },
       // Images would load from other sites; show the alternative text instead.
       image: ({ text }) => escapeHtml(text),

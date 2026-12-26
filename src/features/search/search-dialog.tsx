@@ -1,7 +1,8 @@
 'use client';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { Dialog } from 'radix-ui';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { basePath } from '@/lib/base-path';
 import { goToAnchor } from '@/lib/go-to';
 import { createIndex, search, type Hit } from '@/lib/search';
 import { useProgress } from '@/lib/storage';
@@ -14,6 +15,7 @@ export const OPEN_SEARCH = 'open-search';
 
 export function SearchDialog({ sheets }: { sheets: SheetSummary[] }) {
   const router = useRouter();
+  const pathname = usePathname();
   const { progress } = useProgress();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -30,7 +32,7 @@ export function SearchDialog({ sheets }: { sheets: SheetSummary[] }) {
     loading.current = true;
     setFailed(false);
     try {
-      const response = await fetch('/search-index.json');
+      const response = await fetch(`${basePath}/search-index.json`);
       if (!response.ok) throw new Error(String(response.status));
       setIndex(createIndex(await response.json()));
     } catch {
@@ -83,7 +85,7 @@ export function SearchDialog({ sheets }: { sheets: SheetSummary[] }) {
     opener.current = null;
     close();
     const url = new URL(row.url, location.origin);
-    if (url.hash && url.pathname === location.pathname) goToAnchor(url.hash);
+    if (url.hash && url.pathname === pathname) goToAnchor(url.hash);
     else router.push(row.url);
   };
 

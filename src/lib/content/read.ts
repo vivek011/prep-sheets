@@ -60,7 +60,8 @@ export function readContent(root = 'content', includeNotes = true): { content: C
       try {
         const { data, body } = splitFrontmatter(readFileSync(path.join(root, 'notes', file), 'utf8'));
         const note = parseWith(noteSchema, data, file, errors);
-        if (note) notes.push({ ...note, slug: file.slice(0, -3), body });
+        // No dots in the address: servers would read "talks.private" as a file type.
+        if (note) notes.push({ ...note, slug: file.slice(0, -3).replaceAll('.', '-'), body });
       } catch (error) {
         errors.push(`${file}: ${(error as Error).message}`);
       }
