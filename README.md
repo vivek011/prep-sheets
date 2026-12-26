@@ -38,7 +38,7 @@ Always use the same address and port, because saved progress belongs to one addr
 - Section, block and question IDs are unique within a sheet. They are links and progress keys, so never rename or reuse one.
 - Add `since: Java 16+` to a block that needs a newer version.
 
-Write in your own words from official documentation, list it under `sources`, and run the examples.
+Write in your own words, link the official documentation under `sources`, and run the examples.
 
 **Notes** are in `content/notes/<name>.md`. Set `sheet: java` at the top to show a note on that sheet.
 
@@ -66,7 +66,7 @@ tests/               unit and browser tests
 ## Status
 
 - [x] Project, content checks and pages
-- [x] Java sheet: 31 blocks, 20 questions
+- [x] Java sheet: 31 blocks, 20 questions. Every example has been run; the explanations still need a read against the documentation
 - [x] Progress, practice schedule, backup and restore
 - [x] Search, home page and notes
 - [ ] Core backend sheets: Spring, SQL, MySQL, Redis, HTTP, Docker, Kubernetes, Git, Linux

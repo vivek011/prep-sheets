@@ -127,8 +127,8 @@ export default async function SheetPage({ params }: Props) {
           </section>
         )}
 
-        <section aria-labelledby="sources" className="text-sm text-muted">
-          <h2 id="sources" className="mb-2 font-medium text-text">Sources</h2>
+        <section aria-labelledby="documentation" className="text-sm text-muted">
+          <h2 id="documentation" className="mb-2 font-medium text-text">Official documentation</h2>
           <ul className="space-y-1">{sheet.sources.map((s) => <li key={s}><a href={s} className="break-all hover:text-text hover:underline">{s}</a></li>)}</ul>
           {related.length > 0 && <p className="mt-4">Related: {related.map((r) => <Link key={r.slug} href={`/sheets/${r.slug}`} className="mr-3 text-link hover:underline">{r.title}</Link>)}</p>}
         </section>
