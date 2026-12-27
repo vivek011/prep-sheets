@@ -1,0 +1,55 @@
+name: Docker and Kubernetes examples
+
+# Separate from "Check and deploy": these checks download public images, and a problem there must not stop the site.
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - content/sheets/docker.yaml
+      - content/sheets/kubernetes.yaml
+      - scripts/examples.ts
+      - scripts/run-docker-examples.ts
+      - scripts/run-kubernetes-examples.ts
+      - tests/fixtures/orders/**
+      - .github/workflows/examples.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: examples-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Tool versions
+        run: |
+          docker version --format 'Docker {{.Server.Version}}'
+          docker compose version
+          kind version
+          kubectl version --client
+          helm version --short
+      - name: Docker examples
+        run: npm run check:docker
+      - name: Start a local cluster
+        run: |
+          kind create cluster --wait 3m
+          kind load docker-image registry.example.com/orders:1.4.0
+          kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.1/standard-install.yaml
+          kubectl version
+      - name: Kubernetes examples
+        run: npm run check:kubernetes

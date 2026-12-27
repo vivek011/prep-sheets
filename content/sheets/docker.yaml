@@ -1,0 +1,1349 @@
+slug: docker
+title: Docker
+technology: docker
+description: Docker for daily work and interviews, from images and Dockerfiles to networks, Compose, limits and security, with Java service examples.
+level: intermediate
+version: "29"
+tags: [docker, containers, images, dockerfile, compose, devops]
+related: [kubernetes, linux, spring]
+updatedAt: 2026-12-27
+sources:
+  - https://docs.docker.com/reference/cli/docker/
+  - https://docs.docker.com/reference/dockerfile/
+  - https://docs.docker.com/reference/compose-file/
+  - https://docs.docker.com/engine/
+  - https://docs.docker.com/build/building/best-practices/
+  - https://docs.spring.io/spring-boot/reference/packaging/container-images/dockerfiles.html
+sections:
+  - id: setup
+    title: Setup
+    summary: Check the engine, and see what a container really is.
+    blocks:
+      - id: check-install
+        title: Check the installation
+        summary: The docker command is a client. The engine does the work.
+        quick:
+          language: bash
+          code: |
+            docker version                # client and engine versions
+            docker info                   # storage, control groups, counts
+            docker run --rm hello-world   # pull, run, remove
+
+            docker context ls             # engines this client can reach
+            docker context use default
+
+            docker --help                 # every command
+            docker run --help             # one command's options
+
+            # Linux: run docker without sudo, after logging in again
+            sudo usermod -aG docker $USER
+        notes:
+          - { kind: remember, text: "On macOS and Windows, Docker Desktop runs the engine inside a small Linux virtual machine." }
+          - { kind: warning, text: "Members of the docker group can become root on that machine. Add only people you trust." }
+        tags: [install, version, context, docker-desktop]
+      - id: containers-are-processes
+        title: A container is a process
+        summary: Isolated by the Linux kernel, not a small virtual machine.
+        quick:
+          language: bash
+          code: |
+            docker run -d --name web -m 256m nginx:1.31
+
+            docker top web                      # its processes, from outside
+            docker exec web cat /proc/1/comm    # inside, nginx is process 1
+
+            # Every container shares the host's kernel
+            docker run --rm alpine:3.25 uname -r
+
+            # Namespaces: it sees only its own processes
+            docker run --rm alpine:3.25 ps
+
+            # Control groups: the kernel enforces the limit, in bytes
+            docker exec web cat /sys/fs/cgroup/memory.max
+        detailed:
+          language: bash
+          code: |
+            # Each container adds a thin writable layer on top of its image
+            docker run --name first alpine:3.25 sh -c 'echo hi > /tmp/note'
+            docker diff first
+
+            # A new container from the same image starts clean
+            docker run --rm alpine:3.25 ls /tmp
+
+            # The writable layer is deleted together with the container
+            docker rm first
+          output: |
+            C /tmp
+            A /tmp/note
+            first
+        notes:
+          - { kind: remember, text: "Namespaces limit what a process can see. Control groups limit how much it can use." }
+          - { kind: warning, text: "Files written in a container are lost when it is removed. Keep data in a volume." }
+        tags: [namespaces, cgroups, kernel, layers]
+
+  - id: images
+    title: Images
+    summary: Find, name, inspect and share images.
+    blocks:
+      - id: image-commands
+        title: Pull, list and inspect
+        summary: An image is a stack of read-only layers plus settings.
+        quick:
+          language: bash
+          code: |
+            docker pull nginx:1.31
+            docker image ls
+            docker image inspect nginx:1.31       # every detail, as JSON
+            docker image inspect -f '{{.Config.Cmd}}' nginx:1.31
+            docker history nginx:1.31             # its layers, with sizes
+
+            docker tag nginx:1.31 web:test        # a second name, no copy
+            docker rmi web:test                   # removes only that name
+
+            # Move an image without a registry
+            docker save -o nginx.tar nginx:1.31
+            docker load -i nginx.tar
+        notes:
+          - { kind: remember, text: "Containers from one image share its layers, so ten copies do not store the image ten times." }
+          - { kind: tip, text: "docker history shows which Dockerfile line made each layer, which helps to find what is big." }
+        tags: [pull, inspect, history, tag, save]
+      - id: tags-and-digests
+        title: Names, tags and digests
+        summary: A tag can move to another image. A digest never does.
+        quick:
+          language: bash
+          code: |
+            # registry  / namespace / repository : tag
+            # docker.io / library   / nginx      : latest
+            docker pull nginx          # short for the full name above
+
+            # A digest identifies the exact content
+            docker image inspect -f '{{index .RepoDigests 0}}' nginx:1.31
+            # docker run nginx@sha256:<digest>
+
+            # See the digest and platforms without pulling
+            docker buildx imagetools inspect nginx:1.31
+        notes:
+          - { kind: warning, text: "latest is only the default tag. It does not mean newest, and it can change at any time." }
+          - { kind: practice, text: "Tag each build with its version or Git commit, and never reuse a tag." }
+          - { kind: tip, text: "Pin a base image as name:tag@sha256:... and let Dependabot or Renovate update it." }
+        tags: [tag, digest, latest, registry]
+      - id: registries
+        title: Push to a registry
+        summary: Log in, name the image after the registry, then push.
+        quick:
+          language: bash
+          code: |
+            docker login registry.example.com -u alice    # asks for a token
+            docker tag orders:1.4.0 registry.example.com/orders:1.4.0
+            docker push registry.example.com/orders:1.4.0
+            docker logout registry.example.com
+
+            # In a pipeline, pass the token on standard input
+            echo "$TOKEN" | docker login registry.example.com \
+              -u ci --password-stdin
+
+            # Amazon ECR
+            aws ecr get-login-password --region ap-south-1 |
+              docker login --username AWS --password-stdin \
+              123456789012.dkr.ecr.ap-south-1.amazonaws.com
+
+            # Google Artifact Registry
+            gcloud auth configure-docker asia-south1-docker.pkg.dev
+        notes:
+          - { kind: warning, text: "Do not put a password after -p. It stays in the shell history. Use --password-stdin." }
+          - { kind: warning, text: "Without a credential store, the login is kept in ~/.docker/config.json as readable base64." }
+          - { kind: performance, text: "Only layers the registry does not have are uploaded, so a small change in the last layer is quick." }
+        tags: [registry, push, login, ecr, artifact-registry]
+
+  - id: containers
+    title: Containers
+    summary: Run, stop, look inside and measure.
+    blocks:
+      - id: run-containers
+        title: Run a container
+        summary: The options you use most, and where they go.
+        quick:
+          language: bash
+          code: |
+            docker run -d --name web -p 8080:80 nginx:1.31  # in background
+            docker run -it --rm alpine:3.25 sh              # shell, then gone
+            docker run --rm alpine:3.25 echo "one command"
+
+            docker run -d --name orders \
+              -p 127.0.0.1:8081:8080 \
+              -e SPRING_PROFILES_ACTIVE=prod \
+              --env-file orders.env \
+              --network shop \
+              -v orders-data:/data \
+              --memory 512m --cpus 1 \
+              --restart unless-stopped \
+              registry.example.com/orders:1.4.0
+        notes:
+          - { kind: remember, text: "Options go before the image name. Everything after it is passed to the program inside." }
+          - { kind: remember, text: "-p is host:container. -d runs in the background. -it gives you a terminal." }
+          - { kind: tip, text: "To change the options of a container, remove it and run it again. That is normal, not a loss." }
+        tags: [run, ports, env, detach, interactive]
+      - id: lifecycle
+        title: Stop, start and remove
+        summary: How a container ends, and what its exit code tells you.
+        quick:
+          language: bash
+          code: |
+            docker ps                    # running
+            docker ps -a                 # stopped ones too
+            docker stop web              # SIGTERM, then SIGKILL after 10 s
+            docker stop -t 30 web        # allow 30 s
+            docker kill web              # SIGKILL at once
+            docker start web             # same container, same files
+            docker restart web
+
+            docker rm web                # must be stopped
+            docker rm -f web             # kill and remove
+            docker rm -v web             # also its unnamed volumes
+            docker rename web web-old
+        detailed:
+          language: bash
+          code: |
+            docker run --rm alpine:3.25 true
+            echo "finished: $?"
+            docker run --rm alpine:3.25 sh -c 'exit 3'
+            echo "the app's own error: $?"
+            docker run --rm alpine:3.25 /etc 2>/dev/null
+            echo "not a program: $?"
+            docker run --rm alpine:3.25 nope 2>/dev/null
+            echo "not found: $?"
+
+            docker run -d --name job --init alpine:3.25 sleep 60 >/dev/null
+            docker stop job >/dev/null
+            docker inspect -f 'stopped: {{.State.ExitCode}}' job
+
+            docker start job >/dev/null
+            docker kill job >/dev/null
+            docker inspect -f 'killed: {{.State.ExitCode}}' job
+            docker rm job >/dev/null
+          output: |
+            finished: 0
+            the app's own error: 3
+            not a program: 126
+            not found: 127
+            stopped: 143
+            killed: 137
+        notes:
+          - { kind: remember, text: "Killed by a signal means 128 plus its number: 143 for SIGTERM (15), 137 for SIGKILL (9)." }
+          - { kind: tip, text: "137 without a docker kill usually means the memory limit was reached, or a stop took too long." }
+          - { kind: remember, text: "A Java service reports 143 even after a clean stop, so 143 alone is not an error." }
+        tags: [stop, kill, exit-code, sigterm, rm]
+      - id: logs-and-exec
+        title: Logs, exec and copy
+        summary: Read the output, open a shell and move files.
+        quick:
+          language: bash
+          code: |
+            docker logs web                        # everything so far
+            docker logs -f --tail 100 web          # follow, from the last 100
+            docker logs -t --since 10m web         # with times, last 10 min
+            docker logs web 2>&1 | grep -i error   # errors go to stderr
+
+            docker exec -it web sh                 # shell in a running one
+            docker exec web env
+            docker exec -u root -w /etc web ls     # other user and folder
+
+            docker cp web:/etc/nginx/nginx.conf .  # out
+            docker cp nginx.conf web:/etc/nginx/   # in
+            docker diff web                        # what changed since start
+        notes:
+          - { kind: remember, text: "docker logs shows what the main process writes to stdout and stderr. Log there, not to files." }
+          - { kind: warning, text: "Changes made with exec or cp are lost when the container is replaced. Fix the image instead." }
+          - { kind: tip, text: "docker attach joins the main process, and Ctrl+C can stop it. Use exec to look around." }
+        tags: [logs, exec, cp, shell, stdout]
+      - id: inspect-containers
+        title: Inspect and measure
+        summary: Settings, state, resource use and recent events.
+        quick:
+          language: bash
+          code: |
+            docker inspect web                    # everything, as JSON
+            docker inspect -f '{{.State.Status}}' web
+            docker inspect -f '{{.State.OOMKilled}}' web
+            docker inspect -f '{{json .Mounts}}' web | jq
+            docker inspect -f \
+              '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' web
+
+            docker stats                          # live CPU and memory
+            docker stats --no-stream              # one reading
+            docker port web                       # published ports
+            docker events --since 1h --until 0s   # starts, stops, kills
+            docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+        notes:
+          - { kind: tip, text: "Run docker inspect without -f first to see the field names, then pick one with -f." }
+        tags: [inspect, stats, events, format]
+
+  - id: dockerfile
+    title: Dockerfile
+    summary: Describe an image step by step, and build it.
+    blocks:
+      - id: dockerfile-basics
+        title: Dockerfile instructions
+        summary: The ones that nearly every image needs.
+        quick:
+          language: dockerfile
+          code: |
+            # Start from an official image with only the Java runtime
+            FROM eclipse-temurin:21-jre
+
+            # The folder for later steps and for the running program
+            WORKDIR /app
+
+            # From the build context into the image
+            COPY target/*.jar app.jar
+
+            # Only documentation. docker run -p publishes the port
+            EXPOSE 8080
+
+            # Do not run as root
+            USER 10001
+
+            # What starts with the container
+            ENTRYPOINT ["java", "-jar", "app.jar"]
+        notes:
+          - { kind: remember, text: "RUN works while the image is built. ENTRYPOINT and CMD work when a container starts." }
+          - { kind: practice, text: "Prefer COPY. ADD can also download URLs and unpack archives, which may surprise the reader." }
+          - { kind: warning, text: "A comment needs its own line. Text after an instruction becomes part of the instruction." }
+        tags: [from, copy, workdir, expose, user]
+      - id: build-images
+        title: Build an image
+        summary: The build command and its most useful options.
+        quick:
+          language: bash
+          code: |
+            docker build -t orders:1.4.0 .          # . is the build context
+            docker build -f docker/Dockerfile -t orders:1.4.0 .
+            docker build --build-arg JAVA_VERSION=25 -t orders:java25 .
+            docker build --target build -t orders:build .   # one stage only
+
+            docker build --pull -t orders:1.4.0 .           # newer base image
+            docker build --no-cache -t orders:1.4.0 .       # run every step
+            docker build --progress=plain -t orders:1.4.0 . # full output
+            docker build --check .                          # find mistakes
+
+            docker buildx history ls                        # earlier builds
+        notes:
+          - { kind: remember, text: "The context is the folder given to the builder. COPY cannot reach files outside it." }
+          - { kind: remember, text: "--pull refreshes the base image. --no-cache repeats the steps. Neither does both." }
+          - { kind: tip, text: "--check tests the Dockerfile against Docker's own rules without building anything." }
+        tags: [build, context, build-arg, target, lint]
+      - id: cmd-and-entrypoint
+        title: CMD, ENTRYPOINT and signals
+        summary: What runs, with which arguments, and how it hears "stop".
+        quick:
+          language: dockerfile
+          code: |
+            FROM eclipse-temurin:21-jre
+            COPY target/*.jar app.jar
+
+            # Exec form: java is process 1 and receives the stop signal
+            ENTRYPOINT ["java", "-jar", "app.jar"]
+
+            # Default arguments. Replace them after the image name:
+            # docker run orders --server.port=9090
+            CMD ["--server.port=8080"]
+
+            # Shell form, when you need variables. exec replaces the shell:
+            # ENTRYPOINT exec java $JAVA_OPTS -jar app.jar
+        detailed:
+          language: bash
+          code: |
+            docker build -q -t greet - >/dev/null <<'EOF'
+            FROM alpine:3.25
+            ENTRYPOINT ["echo", "hello"]
+            CMD ["world"]
+            EOF
+            docker run --rm greet                            # both
+            docker run --rm greet docker                     # replaces CMD
+            docker run --rm --entrypoint date greet -u +%Z   # replaces both
+
+            # A start script that calls the server keeps process 1 for the
+            # shell, which ignores the signal. Docker waits, then kills.
+            docker run -d --name bad nginx:1.31 \
+              sh -c 'nginx -g "daemon off;"; echo done' >/dev/null
+            sleep 1
+            docker stop -t 3 bad >/dev/null
+            docker inspect -f 'without exec: {{.State.ExitCode}}' bad
+
+            # exec hands process 1 to nginx, which shuts down cleanly
+            docker run -d --name good nginx:1.31 \
+              sh -c 'echo starting; exec nginx -g "daemon off;"' >/dev/null
+            sleep 1
+            docker stop -t 3 good >/dev/null
+            docker inspect -f 'with exec: {{.State.ExitCode}}' good
+            docker rm bad good >/dev/null
+          output: |
+            hello world
+            hello docker
+            UTC
+            without exec: 137
+            with exec: 0
+        notes:
+          - { kind: remember, text: "ENTRYPOINT is the program, CMD its default arguments. Only the last of each counts." }
+          - { kind: warning, text: "In shell form, sh is process 1 on Debian and Ubuntu images and does not pass SIGTERM on." }
+          - { kind: tip, text: "docker run --init adds a tiny process 1 that passes signals on and cleans up child processes." }
+        tags: [entrypoint, cmd, exec-form, pid-1, sigterm]
+      - id: arg-and-env
+        title: ARG and ENV
+        summary: Values for the build, and values for the running container.
+        quick:
+          language: dockerfile
+          code: |
+            # Before FROM: only FROM lines can use it
+            ARG JAVA_VERSION=21
+            FROM eclipse-temurin:${JAVA_VERSION}-jre
+
+            # Build only: docker build --build-arg APP_VERSION=1.4.0 .
+            ARG APP_VERSION=dev
+            RUN echo "Building $APP_VERSION"
+
+            # Kept in the image: docker run -e LOG_LEVEL=debug ...
+            ENV LOG_LEVEL=info
+
+            # Keep a build value by copying it
+            ENV APP_VERSION=${APP_VERSION}
+        detailed:
+          language: bash
+          code: |
+            docker build -q --build-arg TOKEN=abc123 -t demo - >/dev/null <<'EOF'
+            FROM alpine:3.25
+            ARG TOKEN
+            ENV LEVEL=info
+            RUN test -n "$TOKEN"
+            EOF
+
+            # The container gets ENV but not ARG
+            docker run --rm demo sh -c 'echo "LEVEL=$LEVEL TOKEN=$TOKEN"'
+            docker run --rm -e LEVEL=debug demo sh -c 'echo "LEVEL=$LEVEL"'
+
+            # Yet anyone who has the image can read the build argument
+            docker history --no-trunc demo | grep -o 'TOKEN=abc123' | head -1
+          output: |
+            LEVEL=info TOKEN=
+            LEVEL=debug
+            TOKEN=abc123
+        notes:
+          - { kind: warning, text: "Never pass a secret with ARG or ENV. docker history and docker inspect can show it." }
+          - { kind: remember, text: "An ARG belongs to one build stage. Repeat the ARG line in every stage that needs it." }
+        tags: [arg, env, build-arg, secrets]
+      - id: dockerignore
+        title: .dockerignore
+        summary: Keep files out of the build context, and so out of the image.
+        quick:
+          language: text
+          code: |
+            # .dockerignore, next to the Dockerfile
+            .git
+            .idea
+            node_modules
+            **/*.log
+            **/.env
+
+            # Skip the build folder, but keep the finished jar
+            target
+            !target/*.jar
+
+            # The image does not need its own recipe
+            Dockerfile
+            compose*.yaml
+        notes:
+          - { kind: warning, text: "Without it, COPY . . can put .env files and the Git history into the image." }
+          - { kind: performance, text: "A smaller context uploads faster, and unrelated edits no longer break the cache." }
+        tags: [context, secrets, cache]
+
+  - id: efficient-builds
+    title: Smaller and faster builds
+    summary: Use the cache well, and ship only what the app needs.
+    blocks:
+      - id: layer-cache
+        title: Order steps for the cache
+        summary: Put what changes least at the top.
+        quick:
+          language: dockerfile
+          code: |
+            FROM maven:3.10-eclipse-temurin-21
+            WORKDIR /src
+
+            # Runs again only when pom.xml changes
+            COPY pom.xml .
+            RUN mvn -q dependency:go-offline
+
+            # Runs again after every code change
+            COPY src ./src
+            RUN mvn -q package -DskipTests
+
+            # Install packages in one step, so the list is never stale:
+            # RUN apt-get update && apt-get install -y curl
+        notes:
+          - { kind: remember, text: "When a step changes, that step and all steps after it run again." }
+          - { kind: remember, text: "COPY compares the files, but not their dates. RUN compares only the text of its command." }
+          - { kind: warning, text: "Deleting a file in a later RUN does not shrink the image. The earlier layer still holds it." }
+        tags: [cache, layers, maven, copy]
+      - id: multi-stage-builds
+        title: Multi-stage builds
+        summary: Build with the full toolkit, then copy only the result.
+        quick:
+          language: dockerfile
+          code: |
+            FROM maven:3.10-eclipse-temurin-21 AS build
+            WORKDIR /src
+            COPY pom.xml .
+            RUN mvn -q dependency:go-offline
+            COPY src ./src
+            RUN mvn -q package -DskipTests
+
+            FROM eclipse-temurin:21-jre
+            WORKDIR /app
+            COPY --from=build /src/target/*.jar app.jar
+            USER 10001
+            EXPOSE 8080
+            ENTRYPOINT ["java", "-jar", "app.jar"]
+        detailed:
+          language: dockerfile
+          code: |
+            # syntax=docker/dockerfile:1
+            FROM maven:3.10-eclipse-temurin-21 AS build
+            WORKDIR /src
+            COPY pom.xml .
+            COPY src ./src
+            # Downloaded libraries stay on the builder, not in the image
+            RUN --mount=type=cache,target=/root/.m2 \
+                mvn -q package -DskipTests
+
+            # Split the Spring Boot jar by how often each part changes
+            FROM eclipse-temurin:21-jre AS layers
+            WORKDIR /layers
+            COPY --from=build /src/target/*.jar application.jar
+            RUN java -Djarmode=tools -jar application.jar \
+                extract --layers --destination extracted
+
+            FROM eclipse-temurin:21-jre
+            WORKDIR /app
+            # Libraries first, your own code last
+            COPY --from=layers /layers/extracted/dependencies/ ./
+            COPY --from=layers /layers/extracted/spring-boot-loader/ ./
+            COPY --from=layers /layers/extracted/snapshot-dependencies/ ./
+            COPY --from=layers /layers/extracted/application/ ./
+            USER 10001
+            EXPOSE 8080
+            ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
+            ENTRYPOINT ["java", "-jar", "application.jar"]
+        notes:
+          - { kind: remember, text: "Only the last stage becomes the image. Maven, the JDK and the source code stay behind." }
+          - { kind: performance, text: "With separate layers, a code change pushes only your own classes, not every library again." }
+          - { kind: tip, text: "Spring Boot can also build an image without a Dockerfile: ./mvnw spring-boot:build-image" }
+        tags: [multi-stage, maven, spring-boot, jre, image-size]
+      - id: build-mounts
+        title: Cache and secret mounts
+        summary: Files that a step can use but the image never contains.
+        quick:
+          language: dockerfile
+          code: |
+            # syntax=docker/dockerfile:1
+            FROM maven:3.10-eclipse-temurin-21
+            WORKDIR /src
+            COPY pom.xml .
+            COPY src ./src
+
+            # cache: survives between builds, so Maven downloads only once
+            # secret: readable in this step at /run/secrets/maven
+            RUN --mount=type=cache,target=/root/.m2 \
+                --mount=type=secret,id=maven \
+                mvn -q -s /run/secrets/maven package -DskipTests
+
+            # docker build --secret id=maven,src=$HOME/.m2/settings.xml .
+        notes:
+          - { kind: practice, text: "Use a secret mount for tokens and private repositories. The value is never stored in a layer." }
+          - { kind: remember, text: "A cache mount lives on one builder. A fresh pipeline machine starts with an empty one." }
+        tags: [buildkit, cache, secret, maven, ci]
+      - id: multi-platform
+        title: Intel and ARM images
+        summary: Build for the server's processor, not only for your laptop's.
+        quick:
+          language: bash
+          code: |
+            docker image inspect -f '{{.Architecture}}' orders:1.4.0
+
+            # An Apple silicon Mac builds arm64. For an Intel or AMD server:
+            docker build --platform linux/amd64 -t orders:1.4.0 .
+
+            # One tag that works on both
+            docker buildx build --platform linux/amd64,linux/arm64 \
+              -t registry.example.com/orders:1.4.0 --push .
+
+            # Docker Desktop also runs the other kind, by emulation
+            docker run --rm --platform linux/amd64 alpine:3.25 uname -m
+        notes:
+          - { kind: warning, text: "exec format error means that the image was built for a different processor." }
+          - { kind: performance, text: "Emulation is slow. A jar runs anywhere, so build it with FROM --platform=$BUILDPLATFORM." }
+        tags: [buildx, arm64, amd64, apple-silicon]
+
+  - id: storage
+    title: Data
+    summary: Keep files longer than the container that wrote them.
+    blocks:
+      - id: volumes
+        title: Volumes and bind mounts
+        summary: Docker's own storage, a folder of yours, or memory.
+        quick:
+          language: bash
+          code: |
+            # Volume: managed by Docker. Best for databases
+            docker volume create pgdata
+            docker run -d --name db -e POSTGRES_PASSWORD=dev \
+              -v pgdata:/var/lib/postgresql postgres:18
+            docker volume ls
+            docker volume inspect pgdata
+
+            # Bind mount: a folder on the host. Best for code and config
+            docker run --rm -v "$PWD":/src -w /src node:26 ls
+            docker run --rm -v "$PWD":/src:ro alpine:3.25 ls /src
+
+            # The longer form names each part, and fails if src is missing
+            docker run --rm --mount type=bind,src="$PWD",dst=/src,readonly \
+              alpine:3.25 ls /src
+
+            # In memory only
+            docker run --rm --tmpfs /tmp:size=64m alpine:3.25 df -h /tmp
+        detailed:
+          language: bash
+          code: |
+            docker volume create notes >/dev/null
+            docker run --rm -v notes:/data alpine:3.25 \
+              sh -c 'echo "still here" > /data/a.txt'
+
+            # The first container is gone. A new one finds the file
+            docker run --rm -v notes:/data alpine:3.25 cat /data/a.txt
+
+            # Back up into the current folder, then restore into a new volume
+            docker run --rm -v notes:/data:ro -v "$PWD":/backup alpine:3.25 \
+              tar czf /backup/notes.tgz -C /data .
+            docker volume create copy >/dev/null
+            docker run --rm -v copy:/data -v "$PWD":/backup alpine:3.25 \
+              tar xzf /backup/notes.tgz -C /data
+            docker run --rm -v copy:/data alpine:3.25 ls /data
+
+            docker volume rm notes copy
+          output: |
+            still here
+            a.txt
+            notes
+            copy
+        notes:
+          - { kind: remember, text: "An empty volume is first filled from the image's folder. A bind mount hides that folder." }
+          - { kind: warning, text: "If the host path is missing, -v creates an empty folder there. --mount reports an error." }
+          - { kind: warning, text: "Postgres 18 images store data under /var/lib/postgresql. Up to 17, mount /var/lib/postgresql/data." }
+        tags: [volume, bind-mount, tmpfs, backup, postgres]
+
+  - id: networking
+    title: Networks
+    summary: How containers reach each other, and how you reach them.
+    blocks:
+      - id: networks
+        title: Connect containers
+        summary: On your own network, containers find each other by name.
+        quick:
+          language: bash
+          code: |
+            docker network create shop
+            docker run -d --name db --network shop \
+              -e POSTGRES_PASSWORD=dev postgres:18
+            docker run -d --name orders --network shop \
+              -e SPRING_DATASOURCE_URL=jdbc:postgresql://db:5432/postgres \
+              registry.example.com/orders:1.4.0
+
+            docker network ls
+            docker network inspect shop
+            docker network connect shop web       # add a running container
+            docker network disconnect shop web
+
+            # Reach a program on your own machine (needed on Linux)
+            docker run --rm --add-host host.docker.internal:host-gateway \
+              alpine:3.25 ping -c 1 host.docker.internal
+        detailed:
+          language: bash
+          code: |
+            docker network create shop >/dev/null
+            docker run -d --name web --network shop nginx:1.31 >/dev/null
+            sleep 1
+
+            # Same network: the name works, on the container's own port
+            docker run --rm --network shop alpine:3.25 \
+              wget -qO- http://web | grep -o '<title>.*</title>'
+
+            # The default network has no names
+            docker run --rm alpine:3.25 wget -qO- http://web 2>&1 | tail -1
+
+            docker rm -f web >/dev/null
+            docker network rm shop
+          output: |
+            <title>Welcome to nginx!</title>
+            wget: bad address 'web'
+            shop
+        notes:
+          - { kind: warning, text: "Inside a container, localhost is the container itself, not your machine or its neighbours." }
+          - { kind: remember, text: "bridge: one host, the default. host: no isolation. none: no network. overlay: several hosts." }
+          - { kind: tip, text: "Docker Desktop provides host.docker.internal by itself, so --add-host is only for Linux." }
+        tags: [network, bridge, dns, localhost]
+      - id: ports
+        title: Publish ports
+        summary: Open a container's port to the outside, but not too far.
+        quick:
+          language: bash
+          code: |
+            docker run -d -p 8080:80 nginx:1.31            # every address
+            docker run -d -p 127.0.0.1:8080:80 nginx:1.31  # this machine only
+            docker run -d -p 80 nginx:1.31                 # a random host port
+            docker run -d -P nginx:1.31                    # all EXPOSEd ports
+            docker run -d -p 5353:53/udp nginx:1.31        # UDP
+
+            # Which host port did it get?
+            docker port web 80
+
+            # Who is using port 8080?
+            docker ps --filter publish=8080
+            lsof -i :8080
+        notes:
+          - { kind: warning, text: "-p 8080:80 opens the port to your whole network and goes around ufw rules. Add 127.0.0.1." }
+          - { kind: remember, text: "EXPOSE is only documentation. Containers on the same network need no published ports." }
+        tags: [ports, publish, expose, firewall]
+
+  - id: compose
+    title: Docker Compose
+    summary: Describe several containers in one file and start them together.
+    blocks:
+      - id: compose-file
+        title: Compose file
+        summary: An app that waits for its database.
+        quick:
+          language: yaml
+          code: |
+            # compose.yaml
+            services:
+              orders:
+                build: .
+                ports: ["127.0.0.1:8080:8080"]
+                environment:
+                  SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/orders
+                depends_on:
+                  db: { condition: service_healthy }
+              db:
+                image: postgres:18
+                environment: { POSTGRES_DB: orders, POSTGRES_PASSWORD: dev }
+                volumes: ["pgdata:/var/lib/postgresql"]
+                healthcheck:
+                  test: ["CMD", "pg_isready", "-U", "postgres", "-d", "orders"]
+                  interval: 5s
+            volumes:
+              pgdata:
+        detailed:
+          language: yaml
+          code: |
+            name: shop
+
+            services:
+              orders:
+                build: .
+                image: orders:${TAG:-dev}
+                ports: ["127.0.0.1:8080:8080"]
+                environment:
+                  SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/orders
+                  SPRING_DATA_REDIS_HOST: cache
+                  # Spring Boot reads each file there as one property
+                  SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+                secrets:
+                  - source: db_password
+                    target: spring.datasource.password
+                depends_on:
+                  migrate: { condition: service_completed_successfully }
+                  cache: { condition: service_started }
+                healthcheck:
+                  test: curl -f http://localhost:8080/actuator/health || exit 1
+                  interval: 5s
+                  start_period: 40s
+                mem_limit: 512m
+                restart: unless-stopped
+
+              migrate:                     # runs once, and must succeed
+                image: flyway/flyway:13
+                command: migrate
+                environment:
+                  FLYWAY_URL: jdbc:postgresql://db:5432/orders
+                  FLYWAY_USER: postgres
+                  FLYWAY_PASSWORD: ${DB_PASSWORD:?set it in .env}
+                volumes: ["./db/migration:/flyway/sql:ro"]
+                depends_on:
+                  db: { condition: service_healthy }
+
+              db:
+                image: postgres:18
+                environment:
+                  POSTGRES_DB: orders
+                  POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+                secrets: [db_password]
+                volumes: ["pgdata:/var/lib/postgresql"]
+                healthcheck:
+                  test: ["CMD", "pg_isready", "-U", "postgres", "-d", "orders"]
+                  interval: 5s
+
+              cache:
+                image: redis:8
+
+            volumes:
+              pgdata:
+
+            secrets:
+              db_password:
+                environment: DB_PASSWORD     # from .env or your shell
+        notes:
+          - { kind: remember, text: "Compose creates a network for the project. Services reach each other by service name." }
+          - { kind: remember, text: "depends_on alone waits only for the start. service_healthy waits for the health check." }
+          - { kind: tip, text: "Leave out the old version: line at the top. It is ignored, and you get a warning." }
+        tags: [compose, healthcheck, depends_on, secrets, postgres]
+      - id: compose-commands
+        title: Compose commands
+        summary: Start, watch, change and remove the whole project.
+        quick:
+          language: bash
+          code: |
+            docker compose up -d --build         # build, create, start
+            docker compose up -d --wait          # return once all are healthy
+            docker compose ps
+            docker compose logs -f orders
+            docker compose exec db psql -U postgres orders
+            docker compose run --rm orders sh    # a one-off container
+
+            # Replace one service after a change
+            docker compose up -d --build --no-deps orders
+            docker compose watch                 # rebuild as you edit
+
+            docker compose config                # the final, merged file
+            docker compose stop                  # keep the containers
+            docker compose down                  # remove them and the network
+            docker compose down -v               # and the volumes: data loss
+        notes:
+          - { kind: warning, text: "restart does not apply changes in compose.yaml or .env. Run docker compose up -d again." }
+          - { kind: warning, text: "down -v deletes the named volumes of the project, so the database is gone." }
+          - { kind: remember, text: "watch needs a develop section in the file that says what to sync or rebuild." }
+        tags: [compose, up, down, logs, watch]
+      - id: compose-config
+        title: Variables, overrides and profiles
+        summary: One file for your laptop, the pipeline and a server.
+        quick:
+          language: yaml
+          code: |
+            services:
+              orders:
+                image: registry.example.com/orders:${TAG:-latest}  # default
+                environment:
+                  DB_PASSWORD: ${DB_PASSWORD:?set it in .env}      # required
+                env_file: orders.env      # variables inside the container
+              adminer:
+                image: adminer:6
+                profiles: [debug]         # only with --profile debug
+
+            # .env                    fills in ${...} above
+            # compose.override.yaml   merged in by itself, for local changes
+            #
+            # docker compose --profile debug up -d
+            # docker compose -f compose.yaml -f compose.prod.yaml up -d
+        notes:
+          - { kind: remember, text: ".env fills in ${...} in the Compose file. env_file sets variables inside the container." }
+          - { kind: remember, text: "A variable from your shell wins over the same one in .env." }
+          - { kind: tip, text: "To write a real dollar sign, double it: $$HOME." }
+        tags: [env, override, profiles, interpolation]
+
+  - id: production
+    title: Run it reliably
+    summary: Health, limits, restarts and logs.
+    blocks:
+      - id: health-checks
+        title: Health checks
+        summary: Tell Docker whether the app works, not only whether it runs.
+        quick:
+          language: dockerfile
+          code: |
+            FROM eclipse-temurin:21-jre
+            COPY target/*.jar app.jar
+
+            # Failures in the first 40 s do not count
+            HEALTHCHECK --interval=10s --timeout=3s --start-period=40s \
+              CMD curl -f http://localhost:8080/actuator/health || exit 1
+
+            ENTRYPOINT ["java", "-jar", "app.jar"]
+
+            # docker ps                   shows (healthy) or (unhealthy)
+            # docker compose up --wait    returns when all are healthy
+        detailed:
+          language: bash
+          code: |
+            docker run -d --name svc --restart always \
+              --health-cmd 'test -f /tmp/ok' \
+              --health-interval 1s --health-retries 2 \
+              alpine:3.25 sleep 300 >/dev/null
+            status() { docker inspect -f '{{.State.Health.Status}}' svc; }
+
+            status
+            sleep 5
+            status
+
+            # Unhealthy, but Docker did not restart it
+            docker inspect -f 'restarts: {{.RestartCount}}' svc
+
+            docker exec svc touch /tmp/ok
+            sleep 3
+            status
+            docker rm -f svc >/dev/null
+          output: |
+            starting
+            unhealthy
+            restarts: 0
+            healthy
+        notes:
+          - { kind: warning, text: "Docker only marks a container unhealthy. It restarts containers that exit, not unhealthy ones." }
+          - { kind: remember, text: "The check runs inside the container, so the image must include the tool it calls." }
+          - { kind: remember, text: "Kubernetes does not use HEALTHCHECK. It has its own probes." }
+        tags: [healthcheck, unhealthy, actuator]
+      - id: resource-limits
+        title: Memory and CPU limits
+        summary: By default a container may use everything the machine has.
+        quick:
+          language: bash
+          code: |
+            docker run -d --name orders --memory 512m --cpus 1.5 \
+              --pids-limit 200 registry.example.com/orders:1.4.0
+
+            docker stats --no-stream orders
+            docker inspect -f '{{.State.OOMKilled}}' orders
+            docker update --memory 768m --memory-swap 768m orders
+
+            # Set both to the same value to forbid swap
+            docker run --rm --memory 256m --memory-swap 256m \
+              alpine:3.25 cat /sys/fs/cgroup/memory.max
+        detailed:
+          language: bash
+          code: |
+            # Over the memory limit: the kernel kills the process
+            docker run --rm --memory 64m --memory-swap 64m \
+              alpine:3.25 tail /dev/zero
+            echo "exit code: $?"
+
+            # Java reads the limit, but takes only a quarter for its heap
+            heap() {
+              docker run --rm --memory 1g eclipse-temurin:21 \
+                java "$@" -XX:+PrintFlagsFinal -version 2>/dev/null |
+                awk '/ MaxHeapSize/ {print $4 / 1048576 " MB"}'
+            }
+            heap
+            heap -XX:MaxRAMPercentage=75
+          output: |
+            exit code: 137
+            256 MB
+            768 MB
+        notes:
+          - { kind: remember, text: "Over the memory limit, the process is killed. Over the CPU limit, it is only slowed down." }
+          - { kind: practice, text: "For Java, set -XX:MaxRAMPercentage to about 75. Threads, metaspace and buffers need the rest." }
+          - { kind: warning, text: "Inside a container, free and top show the memory of the whole machine, not the limit." }
+          - { kind: tip, text: "OOMKilled: false does not rule out memory. Docker can miss the kill, but dmesg on the host shows it." }
+        tags: [memory, cpu, oom, jvm, heap]
+      - id: restart-and-logs
+        title: Restarts and log files
+        summary: Come back after a crash, without filling the disk.
+        quick:
+          language: bash
+          code: |
+            docker run -d --restart unless-stopped nginx:1.31
+            docker run -d --restart on-failure:5 nginx:1.31   # five attempts
+            docker update --restart unless-stopped web
+
+            # Keep at most three files of 10 MB
+            docker run -d --log-opt max-size=10m --log-opt max-file=3 \
+              nginx:1.31
+
+            # Or for every new container, in /etc/docker/daemon.json:
+            #   { "log-driver": "local" }
+            docker info -f '{{.LoggingDriver}}'
+        notes:
+          - { kind: remember, text: "After a reboot, always brings back even containers you stopped. unless-stopped leaves them." }
+          - { kind: warning, text: "The default json-file logs grow without limit. The local driver rotates and compresses them." }
+          - { kind: remember, text: "Changed log settings apply only to containers created afterwards." }
+        tags: [restart, logging, log-rotation, daemon]
+
+  - id: security
+    title: Security
+    summary: Give the container less, and keep secrets out of the image.
+    blocks:
+      - id: hardening
+        title: Run with fewer rights
+        summary: What an attacker cannot use is one problem less.
+        quick:
+          language: bash
+          code: |
+            docker run --rm alpine:3.25 id -u          # 0: root by default
+
+            docker run -d --name orders \
+              --user 10001:10001 \
+              --read-only --tmpfs /tmp \
+              --cap-drop ALL \
+              --security-opt no-new-privileges \
+              --memory 512m --pids-limit 200 \
+              registry.example.com/orders:1.4.0
+
+            # Check what a container was given
+            docker inspect -f '{{.HostConfig.Privileged}}' orders
+            docker inspect -f '{{.Config.User}}' orders
+        notes:
+          - { kind: warning, text: "By default, root in a container is also user 0 on the host. Set USER in the image." }
+          - { kind: warning, text: "Never give an app --privileged or /var/run/docker.sock. Either one hands over the host." }
+          - { kind: practice, text: "Use a number in USER. Kubernetes can then verify that the image does not run as root." }
+        tags: [security, non-root, capabilities, read-only]
+      - id: secrets-and-scanning
+        title: Secrets and scanning
+        summary: Pass passwords as files, and look for known holes.
+        quick:
+          language: bash
+          code: |
+            # While building: visible to one step, never stored
+            docker build --secret id=token,env=GITHUB_TOKEN -t orders .
+
+            # While running: mount a file instead of setting a variable
+            docker run -d --name db \
+              -v "$PWD/db-password.txt":/run/secrets/db_password:ro \
+              -e POSTGRES_PASSWORD_FILE=/run/secrets/db_password postgres:18
+
+            # Did a secret end up in the image?
+            docker history --no-trunc orders:1.4.0
+
+            # Known vulnerabilities
+            docker scout quickview orders:1.4.0
+            docker scout cves --only-severity critical,high orders:1.4.0
+            trivy image --severity CRITICAL,HIGH orders:1.4.0
+        notes:
+          - { kind: warning, text: "docker inspect shows every environment variable, and apps often print them when they crash." }
+          - { kind: practice, text: "Rebuild regularly with --pull, so that fixes in the base image reach your image." }
+          - { kind: tip, text: "docker scout comes with Docker Desktop. On a Linux server, install the plugin first." }
+        tags: [secrets, scan, scout, trivy, cve]
+
+  - id: maintenance
+    title: Clean up and fix
+    summary: Free the disk, and find out why something fails.
+    blocks:
+      - id: clean-up
+        title: Clean up disk space
+        summary: Remove what nothing uses, from safe to risky.
+        quick:
+          language: bash
+          code: |
+            docker system df                  # what takes the space
+            docker system df -v               # item by item
+
+            docker container prune            # stopped containers
+            docker image prune                # images without a tag
+            docker network prune              # networks nothing uses
+            docker builder prune              # build cache
+            docker system prune               # these four in one go
+
+            docker system prune -a            # also every unused image
+            docker image prune -a --filter until=168h  # older than a week
+
+            docker volume prune               # unused, unnamed volumes
+            docker volume prune -a            # named ones too: data loss
+        notes:
+          - { kind: warning, text: "After docker compose down, nothing uses the project's volumes, so volume prune -a deletes them." }
+          - { kind: remember, text: "Dangling images have no tag. Rebuilding with the same tag leaves the old image dangling." }
+        tags: [prune, disk, system-df, cache]
+      - id: debug-startup
+        title: When a container will not start
+        summary: Exit code first, then logs, then a look inside.
+        quick:
+          language: bash
+          code: |
+            docker ps -a                              # the exit code
+            docker logs orders                        # its last words
+            docker inspect -f '{{json .State}}' orders | jq
+
+            # Look around without starting the app
+            docker run --rm -it --entrypoint sh orders:1.4.0
+            docker run --rm --entrypoint ls orders:1.4.0 -la /app
+
+            # Copy a file out of a stopped container
+            docker cp orders:/app/logs/app.log .
+
+            # No shell in the image? Bring one, and share its view
+            docker run --rm -it --pid container:orders \
+              --network container:orders alpine:3.25 sh
+        notes:
+          - { kind: remember, text: "A container lives as long as its main process. If that ends or goes to the background, it stops." }
+          - { kind: tip, text: "With Docker Desktop, docker debug orders opens a shell with tools in any container." }
+        tags: [debug, exit-code, logs, entrypoint]
+      - id: common-errors
+        title: Common errors
+        summary: The message, and what it usually means.
+        quick:
+          language: text
+          code: |
+            port is already allocated
+              Something uses that host port: docker ps --filter publish=8080
+
+            exec format error
+              Built for another processor: use --platform linux/amd64
+
+            "/app.jar": not found            (while building)
+              Outside the context, or listed in .dockerignore
+
+            exec /start.sh: no such file or directory
+              Windows line endings, or the shell in line 1 is missing
+
+            permission denied ... docker.sock
+              Not in the docker group, or not logged in again since
+
+            no space left on device
+              docker system df, then prune
+        notes:
+          - { kind: tip, text: "Connection refused between containers: check the name, the container's port, and that it is up." }
+        tags: [errors, ports, platform, permissions]
+
+questions:
+  - id: q-container-vm
+    question: What is the difference between a container and a virtual machine?
+    level: beginner
+    blockIds: [containers-are-processes]
+    tags: [basics]
+    followUps: ["How does Docker run Linux containers on a Mac?"]
+    answer: |
+      A **virtual machine** runs a complete operating system with its own kernel on virtual hardware. A **container** is a normal process that shares the host's kernel but has its own view of files, network and processes.
+
+      So containers start in moments, are small, and many fit on one machine. The price is weaker isolation: a kernel bug affects every container on the host. That is why untrusted code often still gets a virtual machine, and why cloud containers usually run inside one.
+  - id: q-isolation
+    question: How does Docker isolate a container?
+    level: intermediate
+    blockIds: [containers-are-processes, hardening]
+    tags: [internals, linux]
+    followUps: ["What does --privileged change?"]
+    answer: |
+      With features of the Linux kernel:
+
+      - **Namespaces** give the process its own view: process IDs, network, mounts, host name.
+      - **Control groups** limit and count memory, CPU and the number of processes.
+      - A **layered file system** gives it its own files without copying the image.
+      - **Capabilities** and a **seccomp** filter take away dangerous rights and system calls, even from root.
+
+      There is no guest operating system. On the host you can see the process with `ps`.
+  - id: q-docker-run
+    question: What happens when you run docker run nginx?
+    level: intermediate
+    blockIds: [check-install, run-containers, networks]
+    tags: [internals]
+    followUps: ["What is the job of containerd, and of runc?"]
+    answer: |
+      1. The client sends the request to the engine, `dockerd`.
+      2. If the image is not on the machine, the engine pulls it from the registry, layer by layer.
+      3. It creates the container: a writable layer on top of the image, plus the settings.
+      4. It connects the container to a network and gives it an address.
+      5. `containerd` starts it through `runc`, which sets up the namespaces and control groups, runs the main process and exits.
+
+      The engine then collects the output. When the main process ends, the container stops.
+  - id: q-image-container
+    question: What is the difference between an image and a container?
+    level: beginner
+    blockIds: [image-commands, containers-are-processes]
+    tags: [basics, layers]
+    followUps: ["What is copy-on-write?"]
+    answer: |
+      An **image** is a read-only template: file system layers plus settings such as the start command. A **container** is a running, or stopped, instance of it with its own thin writable layer. It is like a class and its objects.
+
+      Many containers share the layers of one image. When a container changes a file, Docker first copies that file up into the writable layer. That layer disappears with the container, so real data belongs in a volume.
+  - id: q-cmd-entrypoint
+    question: What is the difference between CMD and ENTRYPOINT?
+    level: beginner
+    blockIds: [cmd-and-entrypoint]
+    tags: [dockerfile]
+    followUps: ["What is the difference between the exec form and the shell form?"]
+    answer: |
+      `ENTRYPOINT` is the program that always runs. `CMD` holds the default arguments, or the whole command if there is no entrypoint. Whatever you write after the image name in `docker run` replaces `CMD`. To replace the entrypoint you need `--entrypoint`.
+
+      For a service I use the exec form for both: `ENTRYPOINT ["java", "-jar", "app.jar"]`, with optional defaults in `CMD`. In shell form, the entrypoint ignores `CMD` and any arguments.
+  - id: q-copy-add
+    question: When would you use ADD instead of COPY?
+    level: beginner
+    blockIds: [dockerfile-basics]
+    tags: [dockerfile]
+    answer: |
+      Rarely. Both copy files from the build context. `ADD` can also unpack a local tar archive and download from a URL or a Git repository.
+
+      I use `COPY` by default, because the reader knows exactly what it does. `ADD` is useful for unpacking an archive into the image, or for downloading a file with `--checksum`, so that the build fails if the file has changed.
+  - id: q-layer-cache
+    question: How does the build cache work, and how do you use it well?
+    level: intermediate
+    blockIds: [layer-cache, build-mounts, dockerignore]
+    tags: [dockerfile, performance]
+    followUps: ["Why can RUN apt-get update give you old packages?"]
+    answer: |
+      Docker goes through the steps in order and reuses a cached result if nothing relevant changed. For `COPY` it compares the files. For `RUN` it compares only the text of the command. After the first change, every later step runs again.
+
+      So I order steps from rarely to often changed: base image, dependency list, download, and source code last. For Maven, that means copying `pom.xml` and fetching libraries before copying `src`. A `.dockerignore` file keeps unrelated edits from breaking the cache, and a cache mount keeps the Maven folder between builds.
+  - id: q-multi-stage
+    question: Why use a multi-stage build?
+    level: intermediate
+    blockIds: [multi-stage-builds]
+    tags: [dockerfile, image-size]
+    answer: |
+      Building needs tools that running does not: Maven, a JDK, the source code. With several `FROM` lines, the first stage builds the jar, and the last stage starts from a small runtime image and copies only the jar in.
+
+      The final image is smaller, faster to pull, and gives an attacker fewer tools. The build is also the same on every machine, because the tools come from the image and not from the laptop. `--target` can stop at an earlier stage, for example to run the tests.
+  - id: q-smaller-image
+    question: How would you make a large image smaller?
+    level: intermediate
+    blockIds: [multi-stage-builds, image-commands, dockerignore]
+    tags: [dockerfile, image-size]
+    followUps: ["What are the drawbacks of Alpine for Java?"]
+    answer: |
+      First I look at `docker history` to see which layers are big. Then, in this order:
+
+      1. Use a multi-stage build, so compilers and source code stay out.
+      2. Choose a smaller base: a runtime instead of a JDK, a slim or distroless variant.
+      3. Clean up in the same `RUN` that made the mess. Deleting in a later step does not help, because the earlier layer still has the files.
+      4. Add a `.dockerignore`.
+
+      For Java, `jlink` can go further and build a runtime with only the needed modules.
+  - id: q-tags-digests
+    question: Why should you not deploy the latest tag?
+    level: beginner
+    blockIds: [tags-and-digests, registries]
+    tags: [registry, deployment]
+    answer: |
+      `latest` is only the name Docker uses when you give none. Somebody can push a new image under it at any time, so two servers can run different code under the same tag, and you cannot tell which version is live or roll back to the previous one.
+
+      I tag every build with a version or the Git commit and never reuse a tag. Where it must be exact, I deploy the digest, because it is calculated from the content and cannot point to anything else.
+  - id: q-volumes
+    question: When do you use a volume, a bind mount or tmpfs?
+    level: beginner
+    blockIds: [volumes]
+    tags: [storage]
+    followUps: ["How would you back up a volume?"]
+    answer: |
+      - **Volume:** Docker manages the storage. I use it for data that must survive, such as a database. It does not depend on the host's folders and is easy to back up or move.
+      - **Bind mount:** a path from the host appears in the container. Good for source code during development and for configuration files. It ties the container to that machine.
+      - **tmpfs:** kept in memory only, for temporary or sensitive files.
+
+      Without any of these, files go to the container's writable layer. That is slower and lost with the container.
+  - id: q-container-network
+    question: How do two containers talk to each other?
+    level: beginner
+    blockIds: [networks, ports]
+    tags: [network]
+    followUps: ["What do host and overlay networks do?"]
+    answer: |
+      I put them on the same user-defined network. Docker then runs a small DNS server for it, so the app reaches the database as `db:5432`, by container name. It uses the container's port, and nothing has to be published. Compose creates such a network for every project.
+
+      On the default bridge network, names do not work, only IP addresses. A common mistake is to use `localhost`, which inside a container means the container itself.
+  - id: q-expose-publish
+    question: What is the difference between EXPOSE and publishing a port?
+    level: beginner
+    blockIds: [ports, dockerfile-basics]
+    tags: [network]
+    answer: |
+      `EXPOSE 8080` in a Dockerfile is a note to the reader, and the list that `docker run -P` uses. It does not open anything.
+
+      `-p 8080:8080` publishes the port: Docker forwards traffic from the host to the container. Without an address it listens on every interface, and on Linux it goes around `ufw` rules, so a development database can end up open to the network. `-p 127.0.0.1:5432:5432` keeps it local.
+  - id: q-slow-stop
+    question: Why does a container take ten seconds to stop?
+    level: advanced
+    blockIds: [cmd-and-entrypoint, lifecycle]
+    tags: [signals, shutdown]
+    followUps: ["Why is process 1 special?"]
+    answer: |
+      `docker stop` sends SIGTERM to process 1, waits ten seconds, then sends SIGKILL. A ten-second stop means that process 1 ignored the signal.
+
+      Usually process 1 is a shell: the entrypoint uses the shell form, or a start script calls `java` without `exec`. The shell gets the signal and does not pass it on, so the app is killed in the middle of its requests. The kernel also ignores SIGTERM for process 1 unless the program handles it.
+
+      The fix is the exec form, `exec java ...` at the end of the script, or `--init`. Then Spring Boot gets the signal and finishes its running requests.
+  - id: q-exit-137
+    question: A container stopped with exit code 137. What do you do?
+    level: intermediate
+    blockIds: [resource-limits, lifecycle, inspect-containers]
+    tags: [memory, debugging]
+    answer: |
+      137 is 128 + 9: the process was killed with SIGKILL. I check `docker inspect -f '{{.State.OOMKilled}}'`.
+
+      If it is **true**, the container went over its memory limit. I compare the limit with `docker stats` under load, and then either fix a leak, lower the heap or raise the limit.
+
+      If it is **false**, somebody ran `docker kill`, or a `docker stop` timed out because the app did not react to SIGTERM. Two cases are easy to overlook: the whole machine ran out of memory, or Docker missed the message about a memory kill. In both, `dmesg` on the host shows the kill.
+  - id: q-jvm-container
+    question: How does the JVM behave with a container memory limit?
+    level: advanced
+    blockIds: [resource-limits]
+    tags: [java, memory]
+    followUps: ["What else uses memory besides the heap?"]
+    answer: |
+      Modern JVMs read the limit from the control group instead of the machine's memory. By default they use only a quarter of it for the heap, so with 1 GB you get about 256 MB.
+
+      I set `-XX:MaxRAMPercentage=75` rather than a fixed `-Xmx`, so the heap follows the limit. The rest is for metaspace, thread stacks, compiled code and direct buffers. If heap plus all that exceeds the limit, the kernel kills the process, and there is no `OutOfMemoryError` and no heap dump.
+
+      The CPU limit matters too: the JVM uses it to choose the number of garbage collector and common pool threads.
+  - id: q-docker-secrets
+    question: How do you handle secrets with Docker?
+    level: intermediate
+    blockIds: [build-mounts, secrets-and-scanning, arg-and-env]
+    tags: [security]
+    answer: |
+      **While building**, with `RUN --mount=type=secret`. The value exists only during that step. `ARG` and `ENV` are not safe, because `docker history` and `docker inspect` can show them, and deleting a copied file later leaves it in the earlier layer.
+
+      **While running**, as a mounted file, for example under `/run/secrets`, filled from a secret store. Environment variables are common, but anyone who can inspect the container sees them, and they leak into logs and crash reports.
+
+      If a secret ever got into a pushed image, I replace the secret. Deleting the tag is not enough.
+  - id: q-container-security
+    question: How do you make a container safer?
+    level: intermediate
+    blockIds: [hardening, secrets-and-scanning, tags-and-digests]
+    tags: [security]
+    followUps: ["What is rootless mode?"]
+    answer: |
+      - Run as a normal user, with `USER` in the image.
+      - Start from a small, trusted base image. Rebuild it often and scan it in the pipeline.
+      - Take rights away: `--cap-drop ALL`, `no-new-privileges`, a read-only file system.
+      - Set memory, CPU and process limits, so one container cannot starve the host.
+      - Never use `--privileged` or mount the Docker socket in an app. Both give control of the host.
+      - Publish only the ports that must be reachable.
+
+      The kernel is shared, so I keep the host patched too.
+  - id: q-startup-order
+    question: How do you make a service wait for its database in Compose?
+    level: intermediate
+    blockIds: [compose-file, health-checks]
+    tags: [compose]
+    answer: |
+      Plain `depends_on` only sets the start order. The database container is running, but it may need seconds before it accepts connections.
+
+      So I give the database a health check such as `pg_isready` and use `depends_on` with `condition: service_healthy`. For migrations there is `service_completed_successfully`.
+
+      This helps only at startup. A database can also restart later, so the app itself should retry its connections. Kubernetes has no start order between services at all, which is one more reason to build it into the app.
+  - id: q-debug-exit
+    question: A container exits right after it starts. How do you find out why?
+    level: intermediate
+    blockIds: [debug-startup, logs-and-exec, common-errors]
+    tags: [debugging]
+    answer: |
+      1. `docker ps -a` for the exit code: 0 means it simply finished, 1 is usually an error in the app, 127 a missing command, 137 a kill.
+      2. `docker logs` for the last output.
+      3. `docker inspect` for the start command, environment and mounts it really got.
+      4. `docker run -it --entrypoint sh` on the same image, to look around and start the app by hand.
+
+      Typical causes are a missing variable, a wrong path, no permission on a mounted folder, or a main process that moves to the background, so Docker thinks it is done.
+  - id: q-compose-or-kubernetes
+    question: When is Compose enough, and when do you need Kubernetes?
+    level: intermediate
+    blockIds: [compose-file, restart-and-logs]
+    tags: [compose, kubernetes, architecture]
+    answer: |
+      Compose runs containers on **one machine**. It is ideal for development, tests, and small services where a short outage is acceptable. It can restart a crashed container, but if the machine is lost, so is the service.
+
+      Kubernetes is for **many machines**: it moves work away from failed nodes, updates without downtime, scales with load, and gives teams separate access. That costs effort to run and to learn.
+
+      I would start with Compose or a managed container service, and move to Kubernetes when availability, scale or the number of teams requires it.

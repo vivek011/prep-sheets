@@ -1,0 +1,1755 @@
+slug: kubernetes
+title: Kubernetes
+technology: kubernetes
+description: Kubernetes for backend engineers, from kubectl and Deployments to probes, autoscaling, networking, security and finding out why a pod fails.
+level: advanced
+version: "1.38"
+tags: [kubernetes, kubectl, containers, deployment, networking, devops]
+related: [docker, linux, http]
+updatedAt: 2026-12-27
+sources:
+  - https://kubernetes.io/docs/concepts/
+  - https://kubernetes.io/docs/reference/kubectl/quick-reference/
+  - https://kubernetes.io/docs/tasks/debug/
+  - https://gateway-api.sigs.k8s.io/
+  - https://helm.sh/docs/
+  - https://docs.spring.io/spring-boot/reference/actuator/endpoints.html#actuator.endpoints.kubernetes-probes
+sections:
+  - id: cluster
+    title: Cluster and kubectl
+    summary: What runs where, and how to talk to it.
+    blocks:
+      - id: architecture
+        title: What a cluster is made of
+        summary: A control plane that decides, and nodes that run pods.
+        quick:
+          language: text
+          code: |
+            Control plane
+              kube-apiserver            the only way in, for every change
+              etcd                      stores every object
+              kube-scheduler            chooses a node for each new pod
+              kube-controller-manager   makes reality match the objects
+
+            On every node
+              kubelet                   starts pods, checks and reports them
+              container runtime         runs the containers, like containerd
+              kube-proxy                sends Service traffic to pods
+
+            Usually added
+              CoreDNS                   turns Service names into addresses
+              network plugin (CNI)      gives each pod an address
+              metrics-server            usage numbers for autoscaling
+              Ingress or Gateway        lets HTTP traffic in from outside
+        detailed:
+          language: text
+          code: |
+            From kubectl apply to a running pod
+
+            1  kubectl          sends the Deployment to the API server
+
+            2  API server       checks who you are and what you may do,
+                                runs admission checks, validates the object
+                                and stores it in etcd
+
+            3  Deployment       its controller creates a ReplicaSet
+
+            4  ReplicaSet       its controller creates the pod objects,
+                                which have no node yet
+
+            5  Scheduler        picks a node for each of them
+
+            6  Kubelet          on that node pulls the image, gets a network
+                                address, starts the containers and runs the
+                                probes
+
+            7  EndpointSlice    the address of each ready pod is added
+
+            8  kube-proxy       every node now sends Service traffic to it
+        notes:
+          - { kind: remember, text: "You declare what you want. Controllers compare it with what exists, again and again, and fix it." }
+          - { kind: remember, text: "The parts do not call each other. They watch and change objects through the API server." }
+          - { kind: warning, text: "Without a control plane, running pods keep running, but nothing is replaced, scaled or changed." }
+        tags: [control-plane, etcd, scheduler, kubelet, controller]
+      - id: contexts
+        title: Contexts and namespaces
+        summary: Which cluster and which namespace your commands go to.
+        quick:
+          language: bash
+          code: |
+            kubectl config get-contexts              # clusters you can reach
+            kubectl config current-context           # where commands go now
+            kubectl config use-context staging
+            kubectl config set-context --current --namespace=shop
+
+            kubectl get pods -n kube-system          # another namespace
+            kubectl get pods -A                      # every namespace
+            kubectl get nodes --context=prod         # another cluster, once
+            kubectl get nodes --kubeconfig=./dev.yaml
+
+            kubectl create namespace shop
+            kubectl version                          # client and server
+            kubectl cluster-info
+        notes:
+          - { kind: warning, text: "Check current-context before you change or delete anything. The commands look the same everywhere." }
+          - { kind: remember, text: "kubectl should be at most one minor version older or newer than the cluster." }
+        tags: [context, namespace, kubeconfig, version]
+      - id: kubectl-basics
+        title: Create, read, change and delete
+        summary: Work from files, and let the cluster check them.
+        quick:
+          language: bash
+          code: |
+            kubectl apply -f k8s/                  # create or update a folder
+            kubectl diff -f k8s/                   # what would change?
+            kubectl delete -f k8s/
+
+            kubectl get deploy,svc,pod             # several kinds at once
+            kubectl get pod orders-abc -o yaml     # the full object
+            kubectl describe pod orders-abc        # readable, with events
+            kubectl delete pod orders-abc          # a new one replaces it
+
+            # Let kubectl write the first version of a file
+            kubectl create deploy web --image=nginx:1.31 \
+              --dry-run=client -o yaml > web.yaml
+            kubectl apply -f web.yaml --dry-run=server
+
+            # The documentation of any field
+            kubectl explain deployment.spec.strategy
+            kubectl api-resources
+        notes:
+          - { kind: practice, text: "Keep manifests in Git and change them with apply. An edit made by hand is soon overwritten." }
+          - { kind: remember, text: "create fails if the object exists. apply creates or updates it, and changes only what differs." }
+        tags: [apply, get, describe, diff, explain]
+      - id: filter-output
+        title: Find and format
+        summary: Labels to find objects, output options to read them.
+        quick:
+          language: bash
+          code: |
+            kubectl get pods -o wide                    # node and address
+            kubectl get pods -w                         # keep watching
+            kubectl get pods -l app=orders              # by label
+            kubectl get pods -l 'env in (prod,test),!canary'
+            kubectl get pods --field-selector status.phase=Pending
+            kubectl get pods --sort-by=.status.startTime
+            kubectl get pods --show-labels
+            kubectl label pod orders-abc debug=true     # debug- removes it
+
+            # Only the values you need
+            kubectl get deploy orders -o jsonpath='{.spec.replicas}'
+            kubectl get pods \
+              -o custom-columns=NAME:.metadata.name,NODE:.spec.nodeName
+            kubectl get secret orders-db \
+              -o jsonpath='{.data.password}' | base64 -d
+        notes:
+          - { kind: remember, text: "Labels connect everything: a Service, a Deployment and a policy all find their pods by label." }
+          - { kind: tip, text: "In a selector, a comma means AND. For harder questions use -o json and jq." }
+        tags: [labels, selector, jsonpath, custom-columns]
+      - id: local-cluster
+        title: A cluster on your laptop
+        summary: Try everything on this page without a cloud account.
+        quick:
+          language: bash
+          code: |
+            kind create cluster --name dev           # a cluster inside Docker
+            kubectl get nodes --context=kind-dev
+
+            # Run your own image without a registry
+            docker build -t orders:1.4.0 .
+            kind load docker-image orders:1.4.0 --name dev
+            kubectl create deploy orders --image=orders:1.4.0
+            kubectl port-forward deploy/orders 8080  # open localhost:8080
+
+            kind delete cluster --name dev
+
+            # Others: minikube start, k3d cluster create,
+            # or the Kubernetes setting in Docker Desktop
+        notes:
+          - { kind: warning, text: "With the tag latest, or no tag, Kubernetes always pulls. Give the images you load a real tag." }
+        tags: [kind, minikube, local, docker-desktop]
+
+  - id: pods
+    title: Pods
+    summary: The smallest unit, how it starts and how it stops.
+    blocks:
+      - id: pod-basics
+        title: Pod
+        summary: One or more containers that live and die together.
+        quick:
+          language: yaml
+          code: |
+            apiVersion: v1
+            kind: Pod
+            metadata:
+              name: orders
+              labels: { app: orders }
+            spec:
+              containers:
+                - name: orders
+                  image: registry.example.com/orders:1.4.0
+                  ports: [{ containerPort: 8080 }]
+                  env:
+                    - { name: SPRING_PROFILES_ACTIVE, value: prod }
+                    - name: POD_NAME            # a fact about the pod
+                      valueFrom:
+                        fieldRef: { fieldPath: metadata.name }
+        notes:
+          - { kind: remember, text: "Containers in a pod share one IP address, so they reach each other on localhost." }
+          - { kind: remember, text: "A pod never moves to another node. A controller creates a new one, with a new address." }
+          - { kind: warning, text: "Do not run a service as a bare pod. Nothing replaces it when its node fails. Use a Deployment." }
+        tags: [pod, container, downward-api, labels]
+      - id: init-and-sidecar
+        title: Init containers and sidecars
+        summary: Helpers that run before the app, or next to it.
+        since: Kubernetes 1.29+ for sidecars
+        quick:
+          language: yaml
+          code: |
+            # In the pod template
+            spec:
+              initContainers:
+                - name: wait-for-db        # must finish before the app starts
+                  image: busybox:1.38
+                  command: [sh, -c, "until nc -z db 5432; do sleep 1; done"]
+                - name: log-shipper        # sidecar: runs as long as the pod
+                  image: fluent/fluent-bit:5.2.2
+                  restartPolicy: Always
+                  volumeMounts: [{ name: logs, mountPath: /logs }]
+              containers:
+                - name: orders
+                  volumeMounts: [{ name: logs, mountPath: /app/logs }]
+              volumes:
+                - { name: logs, emptyDir: {} }
+        notes:
+          - { kind: remember, text: "Init containers run one after another. Each must succeed before the next one starts." }
+          - { kind: remember, text: "A sidecar is an init container with restartPolicy: Always. It stops after the app does." }
+          - { kind: practice, text: "Every replica runs the init containers. For migrations use a tool with a lock, or one Job." }
+        tags: [init-container, sidecar, emptydir, migration]
+      - id: graceful-shutdown
+        title: Graceful shutdown
+        summary: Stop a pod without cutting off requests.
+        since: Kubernetes 1.30+ for sleep
+        quick:
+          language: yaml
+          code: |
+            # In the pod template
+            spec:
+              terminationGracePeriodSeconds: 45   # for everything below
+              containers:
+                - name: orders
+                  lifecycle:
+                    preStop:
+                      sleep: { seconds: 10 }      # let traffic move away
+
+            # Then the app gets SIGTERM. Spring Boot refuses new requests
+            # and finishes the running ones, for up to 30 s by default:
+            #   spring.lifecycle.timeout-per-shutdown-phase: 30s
+        detailed:
+          language: text
+          code: |
+            A rollout, a node drain or kubectl delete pod
+
+             0 s   The pod is marked as terminating. From here, two things
+                   happen at the same time:
+
+                   - Its address is marked as not ready. Every node and load
+                     balancer stops sending new requests, but some of them
+                     notice a few seconds later.
+
+                   - The kubelet runs preStop: here, 10 seconds of sleep.
+
+            10 s   SIGTERM goes to process 1 of each container. The app
+                   refuses new requests and finishes the running ones.
+
+            45 s   The grace period is over. SIGKILL ends what still runs.
+
+            Without preStop, SIGTERM arrives at 0 s. Requests that are still
+            being sent to this pod then fail with "connection refused".
+        notes:
+          - { kind: remember, text: "Taking the pod out of the Service and stopping it happen together, not one after the other." }
+          - { kind: remember, text: "The grace period covers preStop and shutdown together. The default is 30 seconds." }
+          - { kind: warning, text: "SIGTERM goes to process 1 only. A start script must hand over to the app with exec." }
+        tags: [sigterm, prestop, shutdown, zero-downtime]
+
+  - id: workloads
+    title: Workloads
+    summary: Keep pods running, update them, or run them once.
+    blocks:
+      - id: deployment
+        title: Deployment
+        summary: Keeps a number of identical pods running.
+        quick:
+          language: yaml
+          code: |
+            apiVersion: apps/v1
+            kind: Deployment
+            metadata:
+              name: orders
+            spec:
+              replicas: 3
+              selector:
+                matchLabels: { app: orders }     # must match the labels below
+              template:                          # the pod to run
+                metadata:
+                  labels: { app: orders }
+                spec:
+                  containers:
+                    - name: orders
+                      image: registry.example.com/orders:1.4.0
+                      ports: [{ name: http, containerPort: 8080 }]
+        detailed:
+          language: yaml
+          code: |
+            apiVersion: apps/v1
+            kind: Deployment
+            metadata:
+              name: orders
+            spec:
+              replicas: 3
+              selector:
+                matchLabels: { app: orders }
+              strategy:
+                rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+              template:
+                metadata:
+                  labels: { app: orders }
+                spec:
+                  terminationGracePeriodSeconds: 45
+                  automountServiceAccountToken: false
+                  securityContext:
+                    runAsNonRoot: true
+                    seccompProfile: { type: RuntimeDefault }
+                  topologySpreadConstraints:
+                    - maxSkew: 1
+                      topologyKey: topology.kubernetes.io/zone
+                      whenUnsatisfiable: ScheduleAnyway
+                      labelSelector: { matchLabels: { app: orders } }
+                  containers:
+                    - name: orders
+                      image: registry.example.com/orders:1.4.0
+                      ports: [{ name: http, containerPort: 8080 }]
+                      envFrom:
+                        - configMapRef: { name: orders-config }
+                      resources:
+                        requests: { cpu: 250m, memory: 768Mi }
+                        limits: { memory: 768Mi }
+                      startupProbe:
+                        httpGet: { path: /actuator/health/liveness, port: http }
+                        periodSeconds: 5
+                        failureThreshold: 30
+                      livenessProbe:
+                        httpGet: { path: /actuator/health/liveness, port: http }
+                      readinessProbe:
+                        httpGet: { path: /actuator/health/readiness, port: http }
+                        periodSeconds: 5
+                      lifecycle:
+                        preStop: { sleep: { seconds: 10 } }
+                      securityContext:
+                        allowPrivilegeEscalation: false
+                        readOnlyRootFilesystem: true
+                        capabilities: { drop: [ALL] }
+                      volumeMounts: [{ name: tmp, mountPath: /tmp }]
+                  volumes:
+                    - { name: tmp, emptyDir: {} }
+        notes:
+          - { kind: remember, text: "A Deployment manages ReplicaSets, and a ReplicaSet manages pods. A new template, a new ReplicaSet." }
+          - { kind: warning, text: "The selector cannot be changed later. You would have to delete the Deployment and create it again." }
+        tags: [deployment, replicaset, selector, replicas]
+      - id: rollouts
+        title: Roll out and roll back
+        summary: Change the version, watch it, and undo it.
+        quick:
+          language: bash
+          code: |
+            kubectl set image deploy/orders \
+              orders=registry.example.com/orders:1.5.0
+            kubectl rollout status deploy/orders --timeout=5m
+            kubectl rollout history deploy/orders
+
+            kubectl rollout undo deploy/orders              # one version back
+            kubectl rollout undo deploy/orders --to-revision=3
+            kubectl rollout restart deploy/orders           # new pods, same image
+
+            kubectl rollout pause deploy/orders             # collect changes
+            kubectl rollout resume deploy/orders            # roll out once
+
+            kubectl scale deploy/orders --replicas=5
+        detailed:
+          language: bash
+          code: |
+            kubectl create deploy web --image=nginx:1.31 --replicas=4 >/dev/null
+            kubectl rollout status deploy/web --timeout=3m | tail -1
+
+            # An image that does not exist: the rollout gets stuck,
+            # but most of the old pods keep serving
+            kubectl set image deploy/web nginx=nginx:no-such-tag
+            kubectl rollout status deploy/web --timeout=10s >/dev/null 2>&1
+            echo "rollout status ended with $?"
+            kubectl get deploy web \
+              -o jsonpath='available pods: {.status.availableReplicas}{"\n"}'
+
+            kubectl rollout undo deploy/web
+            kubectl rollout status deploy/web --timeout=3m | tail -1
+            kubectl delete deploy web >/dev/null
+          output: |
+            deployment "web" successfully rolled out
+            deployment.apps/web image updated
+            rollout status ended with 1
+            available pods: 3
+            deployment.apps/web rolled back
+            deployment "web" successfully rolled out
+        notes:
+          - { kind: remember, text: "Only a change to the pod template starts a rollout. Scaling does not, and adds no revision." }
+          - { kind: practice, text: "In a pipeline, run rollout status after apply. apply returns before any new pod has started." }
+          - { kind: warning, text: "With Helm or GitOps, roll back there. Otherwise the tool soon puts the bad version back." }
+        tags: [rollout, undo, restart, scale, revision]
+      - id: rollout-strategy
+        title: Rolling update settings
+        summary: How many pods may be added or missing while you update.
+        quick:
+          language: yaml
+          code: |
+            # In the Deployment
+            spec:
+              replicas: 4
+              minReadySeconds: 10          # ready this long before it counts
+              progressDeadlineSeconds: 600 # no progress: report a failure
+              revisionHistoryLimit: 10     # old ReplicaSets kept for undo
+              strategy:
+                type: RollingUpdate        # Recreate stops all pods first
+                rollingUpdate:
+                  maxSurge: 1              # extra pods, default 25%
+                  maxUnavailable: 0        # missing pods, default 25%
+        notes:
+          - { kind: remember, text: "With maxUnavailable: 0, an old pod stops only once a new one is ready. You need room for the extra pod." }
+          - { kind: warning, text: "Without a readiness probe, a pod counts as ready once it starts, so a broken version rolls on." }
+          - { kind: remember, text: "Old and new pods run side by side. APIs and database changes must work with both versions." }
+          - { kind: warning, text: "A stuck rollout is only reported as failed. Kubernetes does not roll back by itself." }
+        tags: [rolling-update, recreate, maxsurge, maxunavailable]
+      - id: jobs
+        title: Jobs and CronJobs
+        summary: Work that ends, once or on a schedule.
+        quick:
+          language: yaml
+          code: |
+            apiVersion: batch/v1
+            kind: CronJob
+            metadata: { name: nightly-report }
+            spec:
+              schedule: "30 2 * * *"         # 02:30 every day
+              timeZone: Asia/Kolkata         # else the control plane's
+              concurrencyPolicy: Forbid      # skip if the last still runs
+              startingDeadlineSeconds: 600   # skip if over 10 min late
+              jobTemplate:
+                spec:
+                  backoffLimit: 2            # two retries, then it failed
+                  template:
+                    spec:
+                      restartPolicy: Never   # a new pod for each retry
+                      containers:
+                        - name: report
+                          image: registry.example.com/orders:1.4.0
+                          args: [nightly-report]
+
+            # kubectl create job try --from=cronjob/nightly-report
+        detailed:
+          language: yaml
+          code: |
+            apiVersion: batch/v1
+            kind: Job
+            metadata: { name: rebuild-index }
+            spec:
+              completions: 5                 # five parts in total
+              parallelism: 2                 # two pods at a time
+              completionMode: Indexed        # gives each part a number
+              backoffLimit: 3                # retries, default 6
+              activeDeadlineSeconds: 1800    # stop it after 30 minutes
+              ttlSecondsAfterFinished: 86400 # delete it a day later
+              template:
+                spec:
+                  restartPolicy: OnFailure   # restart in the same pod
+                  containers:
+                    - name: index
+                      image: busybox:1.38
+                      command: [sh, -c, 'echo "part $JOB_COMPLETION_INDEX"']
+        notes:
+          - { kind: remember, text: "A Job may run its work more than once, so make the work safe to repeat." }
+          - { kind: tip, text: "With restartPolicy: Never, failed pods stay, so you can read their logs." }
+        tags: [job, cronjob, batch, schedule, retry]
+      - id: statefulsets
+        title: StatefulSet
+        summary: Pods with a fixed name and their own storage.
+        quick:
+          language: yaml
+          code: |
+            apiVersion: apps/v1
+            kind: StatefulSet
+            metadata: { name: redis }
+            spec:
+              serviceName: redis          # a headless Service, for the names
+              replicas: 3
+              selector: { matchLabels: { app: redis } }
+              template:
+                metadata: { labels: { app: redis } }
+                spec:
+                  containers:
+                    - name: redis
+                      image: redis:8
+                      volumeMounts: [{ name: data, mountPath: /data }]
+              volumeClaimTemplates:       # one volume each: data-redis-0 ...
+                - metadata: { name: data }
+                  spec:
+                    accessModes: [ReadWriteOnce]
+                    resources: { requests: { storage: 1Gi } }
+        detailed:
+          language: yaml
+          code: |
+            # Gives each pod a name: redis-0.redis.shop.svc.cluster.local
+            apiVersion: v1
+            kind: Service
+            metadata: { name: redis }
+            spec:
+              clusterIP: None                 # headless
+              selector: { app: redis }
+              ports: [{ name: redis, port: 6379 }]
+            ---
+            apiVersion: apps/v1
+            kind: StatefulSet
+            metadata: { name: redis }
+            spec:
+              serviceName: redis
+              replicas: 3
+              podManagementPolicy: OrderedReady   # or Parallel
+              updateStrategy:
+                rollingUpdate: { partition: 2 }   # update only redis-2 first
+              persistentVolumeClaimRetentionPolicy:
+                whenDeleted: Retain               # the default: keep the data
+                whenScaled: Retain
+              selector: { matchLabels: { app: redis } }
+              template:
+                metadata: { labels: { app: redis } }
+                spec:
+                  containers:
+                    - name: redis
+                      image: redis:8
+                      args: [--appendonly, "yes"]
+                      ports: [{ name: redis, containerPort: 6379 }]
+                      volumeMounts: [{ name: data, mountPath: /data }]
+              volumeClaimTemplates:
+                - metadata: { name: data }
+                  spec:
+                    accessModes: [ReadWriteOnce]
+                    resources: { requests: { storage: 1Gi } }
+        notes:
+          - { kind: remember, text: "Pods are named redis-0, redis-1 and so on. They start in order and stop in reverse." }
+          - { kind: remember, text: "A replaced pod keeps its name and gets its own volume back." }
+          - { kind: warning, text: "Scaling down or deleting the StatefulSet keeps the volumes, and their cost." }
+          - { kind: warning, text: "It sets up no replication and no backups. For databases use an operator or a managed service." }
+        tags: [statefulset, headless, volume, ordinal]
+      - id: daemonsets
+        title: DaemonSet
+        summary: One pod on every node.
+        quick:
+          language: yaml
+          code: |
+            apiVersion: apps/v1
+            kind: DaemonSet
+            metadata: { name: node-exporter }
+            spec:
+              selector: { matchLabels: { app: node-exporter } }
+              updateStrategy:
+                rollingUpdate: { maxUnavailable: 1 }   # node by node
+              template:
+                metadata: { labels: { app: node-exporter } }
+                spec:
+                  tolerations:              # control plane nodes as well
+                    - key: node-role.kubernetes.io/control-plane
+                      effect: NoSchedule
+                  containers:
+                    - name: node-exporter
+                      image: prom/node-exporter:v1.13.1
+                      ports: [{ containerPort: 9100 }]
+                      resources:
+                        requests: { cpu: 50m, memory: 64Mi }
+        notes:
+          - { kind: remember, text: "It has no replica count. A node that joins later gets its pod by itself." }
+          - { kind: remember, text: "Typical uses are log collectors, node monitoring and network plugins." }
+        tags: [daemonset, node, monitoring, toleration]
+
+  - id: networking
+    title: Services and traffic
+    summary: Stable addresses inside the cluster, and the way in from outside.
+    blocks:
+      - id: services
+        title: Service types
+        summary: One fixed name and address for changing pods.
+        quick:
+          language: yaml
+          code: |
+            apiVersion: v1
+            kind: Service
+            metadata: { name: orders }
+            spec:
+              type: ClusterIP            # the default: inside the cluster
+              selector: { app: orders }  # the pods that get the traffic
+              ports:
+                - name: http
+                  port: 80               # the port of the Service
+                  targetPort: 8080       # the port of the container
+
+            # NodePort      also a port on every node, 30000 to 32767
+            # LoadBalancer  also a load balancer from the cloud
+            # ExternalName  only a DNS alias for a name outside
+            # clusterIP: None (headless): DNS returns the pods themselves
+        detailed:
+          language: bash
+          code: |
+            kubectl create deploy web --image=nginx:1.31 --replicas=2 >/dev/null
+            kubectl expose deploy web --port=80 >/dev/null
+            kubectl rollout status deploy/web --timeout=3m >/dev/null
+
+            # The pods behind the Service, and whether they are ready
+            kubectl get endpointslices -l kubernetes.io/service-name=web \
+              -o jsonpath='{.items[*].endpoints[*].conditions.ready}{"\n"}'
+
+            # Call it by name from another pod
+            kubectl run client --image=busybox:1.38 --restart=Never \
+              -- wget -qO- http://web.default.svc.cluster.local >/dev/null
+            kubectl wait --for=jsonpath='{.status.phase}'=Succeeded \
+              pod/client --timeout=60s >/dev/null
+            kubectl logs client | grep -o '<title>.*</title>'
+
+            kubectl delete pod/client deploy/web svc/web >/dev/null
+          output: |
+            true true
+            <title>Welcome to nginx!</title>
+        notes:
+          - { kind: remember, text: "The address is virtual. Rules on every node send each new connection to one of the ready pods." }
+          - { kind: warning, text: "It balances connections, not requests. A gRPC client can stay on one pod for hours." }
+          - { kind: tip, text: "Name the ports. Ingress, probes and monitoring can then say http instead of a number." }
+        tags: [service, clusterip, nodeport, loadbalancer, headless]
+      - id: service-dns
+        title: Reach a Service
+        summary: By name inside the cluster, by port-forward from your laptop.
+        quick:
+          language: bash
+          code: |
+            # Names that work inside the cluster
+            #   orders                           same namespace
+            #   orders.shop                      namespace shop
+            #   orders.shop.svc.cluster.local    the full name
+
+            # From your laptop, for testing
+            kubectl port-forward svc/orders 8080:80
+
+            # From a pod that is deleted afterwards
+            kubectl run tmp --rm -it --restart=Never --image=busybox:1.38 \
+              -- wget -qO- http://orders.shop
+
+            # The ready pods behind it
+            kubectl get endpointslices \
+              -l kubernetes.io/service-name=orders
+
+            kubectl expose deploy orders --port=80 --target-port=8080
+        notes:
+          - { kind: remember, text: "port-forward goes to one pod and ends with your terminal. It is not for real traffic." }
+          - { kind: remember, text: "Pods in other namespaces can reach the Service too, unless a network policy forbids it." }
+        tags: [dns, endpointslice, port-forward, expose]
+      - id: ingress
+        title: Ingress
+        summary: Route HTTP by host and path to Services.
+        quick:
+          language: yaml
+          code: |
+            apiVersion: networking.k8s.io/v1
+            kind: Ingress
+            metadata:
+              name: shop
+            spec:
+              ingressClassName: traefik       # which controller handles it
+              tls:
+                - hosts: [shop.example.com]
+                  secretName: shop-tls        # certificate and key
+              rules:
+                - host: shop.example.com
+                  http:
+                    paths:
+                      - path: /orders
+                        pathType: Prefix      # or Exact
+                        backend:
+                          service: { name: orders, port: { name: http } }
+        notes:
+          - { kind: warning, text: "An Ingress does nothing until an Ingress controller runs in the cluster." }
+          - { kind: remember, text: "The API is stable but frozen. New features go to its successor, the Gateway API." }
+          - { kind: warning, text: "The popular ingress-nginx was retired in March 2026 and gets no more security fixes." }
+        tags: [ingress, tls, host, path, ingress-nginx]
+      - id: gateway-api
+        title: Gateway API
+        summary: The successor of Ingress, with traffic splitting built in.
+        quick:
+          language: yaml
+          code: |
+            apiVersion: gateway.networking.k8s.io/v1
+            kind: HTTPRoute
+            metadata:
+              name: orders
+            spec:
+              parentRefs: [{ name: public }]    # the Gateway to attach to
+              hostnames: [shop.example.com]
+              rules:
+                - matches:
+                    - path: { type: PathPrefix, value: /orders }
+                  backendRefs:                  # a canary: 5% to the new one
+                    - { name: orders, port: 80, weight: 95 }
+                    - { name: orders-canary, port: 80, weight: 5 }
+        detailed:
+          language: yaml
+          code: |
+            # Often owned by the platform team
+            apiVersion: gateway.networking.k8s.io/v1
+            kind: Gateway
+            metadata: { name: public }
+            spec:
+              gatewayClassName: traefik        # the installed controller
+              listeners:
+                - name: https
+                  port: 443
+                  protocol: HTTPS
+                  hostname: "*.example.com"
+                  tls:
+                    certificateRefs: [{ name: example-tls }]
+                  allowedRoutes:
+                    namespaces: { from: All }  # default: same namespace only
+            ---
+            # Owned by the team that runs the service
+            apiVersion: gateway.networking.k8s.io/v1
+            kind: HTTPRoute
+            metadata: { name: orders }
+            spec:
+              parentRefs: [{ name: public }]
+              hostnames: [shop.example.com]
+              rules:
+                - matches:                     # testers choose the new version
+                    - path: { type: PathPrefix, value: /orders }
+                      headers: [{ name: x-canary, value: "true" }]
+                  backendRefs: [{ name: orders-canary, port: 80 }]
+                - matches:
+                    - path: { type: PathPrefix, value: /orders }
+                  backendRefs: [{ name: orders, port: 80 }]
+        notes:
+          - { kind: remember, text: "GatewayClass names the controller. Gateway opens the ports. HTTPRoute connects them to Services." }
+          - { kind: warning, text: "It is an add-on. Install its resource definitions and a controller first." }
+        tags: [gateway, httproute, canary, traffic-split]
+      - id: network-policies
+        title: Network policies
+        summary: Decide which pods may talk to each other.
+        quick:
+          language: yaml
+          code: |
+            # First close everything in this namespace ...
+            apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata: { name: deny-incoming }
+            spec:
+              podSelector: {}
+              policyTypes: [Ingress]
+            ---
+            # ... then let web reach orders on port 8080
+            apiVersion: networking.k8s.io/v1
+            kind: NetworkPolicy
+            metadata: { name: web-to-orders }
+            spec:
+              podSelector: { matchLabels: { app: orders } }
+              ingress:
+                - from: [{ podSelector: { matchLabels: { app: web } } }]
+                  ports: [{ port: 8080 }]
+        notes:
+          - { kind: remember, text: "Without policies, every pod can reach every other pod, in all namespaces." }
+          - { kind: remember, text: "Policies only allow. Once one selects a pod, everything that no policy allows is blocked." }
+          - { kind: warning, text: "The network plugin must support them. If it does not, they are ignored without an error." }
+          - { kind: tip, text: "If you restrict outgoing traffic too, allow DNS on port 53, or names stop working." }
+        tags: [networkpolicy, isolation, ingress, egress]
+
+  - id: configuration
+    title: Configuration and storage
+    summary: Settings, secrets and data, kept outside the image.
+    blocks:
+      - id: config-and-secrets
+        title: ConfigMaps and Secrets
+        summary: Create them from values and files.
+        quick:
+          language: bash
+          code: |
+            kubectl create configmap orders-config \
+              --from-literal=LOG_LEVEL=info
+            kubectl create configmap orders-files \
+              --from-file=application.yaml
+
+            kubectl create secret generic orders-db \
+              --from-literal=password='s3cret'
+            kubectl create secret tls shop-tls --cert=tls.crt --key=tls.key
+            kubectl create secret docker-registry regcred \
+              --docker-server=registry.example.com \
+              --docker-username=ci --docker-password="$TOKEN"
+
+            # Change one that exists
+            kubectl create configmap orders-config \
+              --from-literal=LOG_LEVEL=debug \
+              --dry-run=client -o yaml | kubectl apply -f -
+        detailed:
+          language: yaml
+          code: |
+            apiVersion: v1
+            kind: ConfigMap
+            metadata: { name: orders-config }
+            data:
+              LOG_LEVEL: info
+              FEATURE_NEW_PRICES: "true"     # values must be text
+            ---
+            apiVersion: v1
+            kind: ConfigMap
+            metadata: { name: orders-files }
+            data:
+              application.yaml: |            # one key, one file
+                orders:
+                  page-size: 50
+            ---
+            apiVersion: v1
+            kind: Secret
+            metadata: { name: orders-db }
+            type: Opaque
+            stringData:                      # you write plain text,
+              username: orders               # the cluster stores base64
+              password: s3cret               # never commit a real one
+        notes:
+          - { kind: warning, text: "Base64 is not encryption. Whoever may read Secrets, or create pods there, gets the value." }
+          - { kind: practice, text: "Turn on encryption at rest, and sync values from a vault, for example with External Secrets." }
+          - { kind: remember, text: "Both belong to one namespace and can hold up to 1 MiB." }
+        tags: [configmap, secret, base64, tls, registry]
+      - id: config-in-pods
+        title: Use configuration in a pod
+        summary: As environment variables, or as files.
+        quick:
+          language: yaml
+          code: |
+            # In the pod template
+            spec:
+              imagePullSecrets: [{ name: regcred }]
+              containers:
+                - name: orders
+                  envFrom:                    # every key becomes a variable
+                    - configMapRef: { name: orders-config }
+                  env:                        # one key, under another name
+                    - name: SPRING_DATASOURCE_PASSWORD
+                      valueFrom:
+                        secretKeyRef: { name: orders-db, key: password }
+                  volumeMounts:               # every key becomes a file
+                    - { name: files, mountPath: /app/config, readOnly: true }
+              volumes:
+                - name: files
+                  configMap: { name: orders-files }
+        notes:
+          - { kind: remember, text: "Mounted files change after a short delay. Variables and subPath mounts need a new pod." }
+          - { kind: practice, text: "Put a hash in the ConfigMap's name, as Kustomize does, so that a change starts a rollout." }
+          - { kind: tip, text: "Spring Boot reads application.yaml from a config folder in its working directory by itself." }
+        tags: [env, envfrom, volume, spring-boot]
+      - id: persistent-volumes
+        title: Persistent volumes
+        summary: Ask for storage with a claim, and mount it.
+        quick:
+          language: yaml
+          code: |
+            apiVersion: v1
+            kind: PersistentVolumeClaim
+            metadata: { name: reports }
+            spec:
+              accessModes: [ReadWriteOnce]
+              storageClassName: standard    # leave out for the default
+              resources:
+                requests: { storage: 10Gi }
+
+            # In the pod template:
+            #   containers:
+            #     - volumeMounts: [{ name: data, mountPath: /reports }]
+            #   volumes:
+            #     - name: data
+            #       persistentVolumeClaim: { claimName: reports }
+
+            # kubectl get pvc,pv,storageclass
+        detailed:
+          language: yaml
+          code: |
+            apiVersion: storage.k8s.io/v1
+            kind: StorageClass
+            metadata: { name: fast }
+            provisioner: ebs.csi.aws.com            # the storage driver
+            parameters: { type: gp3 }
+            reclaimPolicy: Retain                   # keep the disk
+            allowVolumeExpansion: true              # claims can grow later
+            volumeBindingMode: WaitForFirstConsumer # disk in the pod's zone
+            ---
+            apiVersion: v1
+            kind: PersistentVolumeClaim
+            metadata: { name: reports }
+            spec:
+              accessModes: [ReadWriteOnce]
+              storageClassName: fast
+              resources:
+                requests: { storage: 10Gi }
+            ---
+            apiVersion: v1
+            kind: Pod
+            metadata: { name: reader }
+            spec:
+              containers:
+                - name: reader
+                  image: busybox:1.38
+                  command: [sh, -c, "ls /reports; sleep 3600"]
+                  volumeMounts: [{ name: data, mountPath: /reports }]
+              volumes:
+                - name: data
+                  persistentVolumeClaim: { claimName: reports }
+        notes:
+          - { kind: remember, text: "The StorageClass creates a volume for your claim. Claim and volume then belong together." }
+          - { kind: remember, text: "ReadWriteOnce: one node. ReadWriteMany: many nodes, such as NFS. ReadWriteOncePod: one pod." }
+          - { kind: warning, text: "With the usual reclaim policy, Delete, deleting the claim also deletes the disk." }
+          - { kind: tip, text: "emptyDir is scratch space that is gone with the pod. Use it for caches and /tmp." }
+        tags: [pvc, pv, storageclass, emptydir, access-mode]
+
+  - id: health
+    title: Health and resources
+    summary: Tell Kubernetes when the app works and what it needs.
+    blocks:
+      - id: probes
+        title: Probes
+        summary: Has it started, is it alive, can it take traffic?
+        quick:
+          language: yaml
+          code: |
+            # In the pod template
+            spec:
+              containers:
+                - name: orders
+                  startupProbe:             # the others wait for it
+                    httpGet: { path: /actuator/health/liveness, port: 8080 }
+                    periodSeconds: 5
+                    failureThreshold: 30    # up to 150 s to start
+                  livenessProbe:            # fails: restart the container
+                    httpGet: { path: /actuator/health/liveness, port: 8080 }
+                    periodSeconds: 10       # these are the defaults
+                    timeoutSeconds: 1
+                    failureThreshold: 3
+                  readinessProbe:           # fails: no traffic, no restart
+                    httpGet: { path: /actuator/health/readiness, port: 8080 }
+                    periodSeconds: 5
+        detailed:
+          language: bash
+          code: |
+            kubectl apply -f - >/dev/null <<'EOF'
+            apiVersion: v1
+            kind: Pod
+            metadata: { name: demo }
+            spec:
+              terminationGracePeriodSeconds: 1
+              containers:
+                - name: demo
+                  image: busybox:1.38
+                  command: [sh, -c, "touch /tmp/ready /tmp/alive; sleep 600"]
+                  readinessProbe:
+                    exec: { command: [test, -f, /tmp/ready] }
+                    periodSeconds: 1
+                  livenessProbe:
+                    exec: { command: [test, -f, /tmp/alive] }
+                    periodSeconds: 1
+            EOF
+            state() { kubectl get pod demo --no-headers | awk '{print $2,$3,$4}'; }
+
+            kubectl wait pod/demo --for=condition=Ready --timeout=2m >/dev/null
+            state
+
+            # Not ready: it gets no traffic, but keeps running
+            kubectl exec demo -- rm /tmp/ready
+            kubectl wait pod/demo --for=condition=Ready=False >/dev/null
+            state
+
+            # Not alive: the container is restarted
+            kubectl exec demo -- rm /tmp/alive
+            kubectl wait pod/demo --for=condition=Ready --timeout=1m >/dev/null
+            state
+            kubectl delete pod demo >/dev/null
+          output: |
+            1/1 Running 0
+            0/1 Running 0
+            1/1 Running 1
+        notes:
+          - { kind: warning, text: "Never check the database in a liveness probe. When it is slow, every pod would restart at once." }
+          - { kind: remember, text: "Without a probe, the answer counts as yes: the container is alive and ready once it runs." }
+          - { kind: tip, text: "Besides httpGet there are grpc, tcpSocket and exec. exec costs most, as it starts a process." }
+        tags: [liveness, readiness, startup, actuator, spring-boot]
+      - id: resources
+        title: Requests and limits
+        summary: What a container is promised, and the most it may use.
+        quick:
+          language: yaml
+          code: |
+            # In the pod template
+            spec:
+              containers:
+                - name: orders
+                  env:
+                    - name: JAVA_TOOL_OPTIONS
+                      value: -XX:MaxRAMPercentage=75
+                  resources:
+                    requests:            # used to choose a node
+                      cpu: 250m          # a quarter of a core
+                      memory: 768Mi
+                    limits:              # the most it may use
+                      memory: 768Mi      # above: killed, OOMKilled
+                      # cpu: "1"         # above: only slowed down
+        detailed:
+          language: bash
+          code: |
+            kubectl apply -f - >/dev/null <<'EOF'
+            apiVersion: v1
+            kind: Pod
+            metadata: { name: hog }
+            spec:
+              restartPolicy: Never
+              containers:
+                - name: hog
+                  image: busybox:1.38
+                  command: [tail, /dev/zero]          # reads until it is killed
+                  resources:
+                    requests: { cpu: 50m, memory: 16Mi }
+                    limits: { memory: 32Mi }
+            EOF
+            kubectl wait pod/hog --for=jsonpath='{.status.phase}'=Failed \
+              --timeout=2m >/dev/null
+
+            # 137: killed. The STATUS column normally says OOMKilled
+            kubectl get pod hog \
+              -o jsonpath='{.status.containerStatuses[0].state.terminated.exitCode}'
+            echo
+            kubectl get pod hog -o jsonpath='{.status.qosClass}{"\n"}'
+            kubectl delete pod hog >/dev/null
+          output: |
+            137
+            Burstable
+        notes:
+          - { kind: remember, text: "Guaranteed: CPU and memory requests equal limits. BestEffort: nothing is set. Burstable: the rest." }
+          - { kind: remember, text: "When a node runs out of memory, BestEffort pods go first, then those above their request." }
+          - { kind: practice, text: "Set the memory request equal to the limit. Always set a CPU request; a CPU limit is optional." }
+          - { kind: warning, text: "Write Mi, not m. memory: 400m asks for 0.4 bytes." }
+        tags: [requests, limits, qos, oomkilled, jvm]
+      - id: autoscaling
+        title: Horizontal autoscaling
+        summary: Change the number of pods with the load.
+        quick:
+          language: yaml
+          code: |
+            apiVersion: autoscaling/v2
+            kind: HorizontalPodAutoscaler
+            metadata: { name: orders }
+            spec:
+              scaleTargetRef:
+                { apiVersion: apps/v1, kind: Deployment, name: orders }
+              minReplicas: 3
+              maxReplicas: 12
+              metrics:
+                - type: Resource
+                  resource:
+                    name: cpu
+                    target: { type: Utilization, averageUtilization: 70 }
+              behavior:
+                scaleDown:
+                  stabilizationWindowSeconds: 300   # the default: 5 minutes
+
+            # kubectl get hpa orders
+            # kubectl top pods
+        notes:
+          - { kind: remember, text: "New replicas = ceil(replicas × measured ÷ target), every 15 s. Differences under 10% are ignored." }
+          - { kind: remember, text: "The percentage refers to the CPU request. Without a request it cannot scale on CPU." }
+          - { kind: warning, text: "Leave replicas out of the Deployment file, or each apply resets the autoscaler's number." }
+          - { kind: tip, text: "It needs metrics-server. To scale on a queue or on Kafka lag, use custom metrics or KEDA." }
+        tags: [hpa, autoscaling, cpu, metrics-server, keda]
+
+  - id: scheduling
+    title: Scheduling and availability
+    summary: Where pods run, and how many may be missing.
+    blocks:
+      - id: choose-nodes
+        title: Choose nodes
+        summary: Require, prefer, allow and spread.
+        quick:
+          language: yaml
+          code: |
+            # In the pod template
+            spec:
+              nodeSelector: { kubernetes.io/arch: amd64 }     # required
+              affinity:
+                nodeAffinity:
+                  preferredDuringSchedulingIgnoredDuringExecution:
+                    - weight: 50
+                      preference:
+                        matchExpressions:
+                          - { key: disk, operator: In, values: [ssd] }
+              tolerations:                # allowed on nodes with this taint
+                - { key: dedicated, value: batch, effect: NoSchedule }
+              topologySpreadConstraints:  # spread evenly over the zones
+                - maxSkew: 1
+                  topologyKey: topology.kubernetes.io/zone
+                  whenUnsatisfiable: ScheduleAnyway
+                  labelSelector: { matchLabels: { app: orders } }
+
+            # kubectl taint nodes node-1 dedicated=batch:NoSchedule
+        notes:
+          - { kind: remember, text: "A taint keeps pods away. A toleration allows a pod there, but does not send it there." }
+          - { kind: remember, text: "Rules count only when a pod is placed. Running pods do not move when labels change." }
+          - { kind: practice, text: "Spread replicas over zones and nodes, so that one failure does not take all of them." }
+        tags: [affinity, taint, toleration, topology, nodeselector]
+      - id: disruptions
+        title: Disruption budgets and drains
+        summary: Take nodes out of service without taking the app down.
+        quick:
+          language: yaml
+          code: |
+            apiVersion: policy/v1
+            kind: PodDisruptionBudget
+            metadata: { name: orders }
+            spec:
+              maxUnavailable: 1            # or minAvailable: 2
+              selector:
+                matchLabels: { app: orders }
+
+            # Node maintenance
+            #   kubectl cordon node-1        no new pods
+            #   kubectl drain node-1 --ignore-daemonsets \
+            #     --delete-emptydir-data     move the pods away
+            #   kubectl uncordon node-1      back in service
+        notes:
+          - { kind: remember, text: "It limits planned evictions, such as a drain. It cannot prevent a crash or a failed node." }
+          - { kind: warning, text: "A budget that allows no missing pod blocks every drain, and with it node upgrades." }
+          - { kind: warning, text: "kubectl drain deletes the content of emptyDir volumes. That is what the last option confirms." }
+        tags: [pdb, drain, cordon, eviction, maintenance]
+
+  - id: access
+    title: Access and security
+    summary: Who may do what, and what a pod may do.
+    blocks:
+      - id: rbac
+        title: Roles and service accounts
+        summary: Give people and programs only the rights they need.
+        quick:
+          language: yaml
+          code: |
+            apiVersion: rbac.authorization.k8s.io/v1
+            kind: Role
+            metadata: { name: pod-reader, namespace: shop }
+            rules:
+              - apiGroups: [""]               # "" is the core group
+                resources: [pods, pods/log]
+                verbs: [get, list, watch]
+            ---
+            apiVersion: rbac.authorization.k8s.io/v1
+            kind: RoleBinding
+            metadata: { name: ci-reads-pods, namespace: shop }
+            subjects:
+              - { kind: ServiceAccount, name: ci, namespace: shop }
+            roleRef:
+              { apiGroup: rbac.authorization.k8s.io, kind: Role, name: pod-reader }
+        detailed:
+          language: bash
+          code: |
+            kubectl create namespace demo >/dev/null
+            kubectl create serviceaccount ci -n demo >/dev/null
+            kubectl create role pod-reader -n demo \
+              --verb=get,list,watch --resource=pods >/dev/null
+            kubectl create rolebinding ci-reads-pods -n demo \
+              --role=pod-reader --serviceaccount=demo:ci >/dev/null
+
+            # Ask the cluster what this account may do
+            ci=system:serviceaccount:demo:ci
+            kubectl auth can-i list pods -n demo --as=$ci
+            kubectl auth can-i delete pods -n demo --as=$ci
+            kubectl auth can-i list pods -n default --as=$ci
+
+            kubectl delete namespace demo >/dev/null
+          output: |
+            yes
+            no
+            no
+        notes:
+          - { kind: remember, text: "A Role counts in one namespace. ClusterRole and ClusterRoleBinding count in the whole cluster." }
+          - { kind: remember, text: "Rules only allow. There is no rule that forbids, and what is not allowed is refused." }
+          - { kind: warning, text: "Whoever may create pods in a namespace can also read all its Secrets, through a pod." }
+        tags: [rbac, role, rolebinding, serviceaccount, can-i]
+      - id: pod-security
+        title: Pod security
+        summary: Run without root, and let the namespace enforce it.
+        quick:
+          language: yaml
+          code: |
+            # In the pod template
+            spec:
+              automountServiceAccountToken: false  # needs no API access
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 10001
+                fsGroup: 10001                     # group for its volumes
+                seccompProfile: { type: RuntimeDefault }
+              containers:
+                - name: orders
+                  securityContext:
+                    allowPrivilegeEscalation: false
+                    readOnlyRootFilesystem: true
+                    capabilities: { drop: [ALL] }
+                  volumeMounts: [{ name: tmp, mountPath: /tmp }]
+              volumes:
+                - { name: tmp, emptyDir: {} }
+        detailed:
+          language: bash
+          code: |
+            kubectl create namespace strict >/dev/null
+            kubectl label namespace strict \
+              pod-security.kubernetes.io/enforce=restricted >/dev/null
+
+            # A plain nginx pod runs as root, so it is refused
+            kubectl run web --image=nginx:1.31 -n strict 2>&1 |
+              grep -o 'violates PodSecurity "[a-z]*'
+
+            kubectl delete namespace strict >/dev/null
+          output: |
+            violates PodSecurity "restricted
+        notes:
+          - { kind: remember, text: "The built-in levels are privileged, baseline and restricted. A namespace label turns one on." }
+          - { kind: tip, text: "Java writes to /tmp, so mount an emptyDir there when the file system is read-only." }
+          - { kind: tip, text: "Start with the labels warn and audit. They report problems without refusing pods." }
+        tags: [securitycontext, non-root, pod-security, restricted]
+      - id: quotas
+        title: Quotas and defaults
+        summary: Share a cluster between teams.
+        quick:
+          language: yaml
+          code: |
+            apiVersion: v1
+            kind: ResourceQuota
+            metadata: { name: team, namespace: shop }
+            spec:
+              hard:
+                requests.cpu: "10"
+                requests.memory: 20Gi
+                limits.memory: 30Gi
+                pods: "50"
+            ---
+            apiVersion: v1
+            kind: LimitRange
+            metadata: { name: defaults, namespace: shop }
+            spec:
+              limits:
+                - type: Container
+                  defaultRequest: { cpu: 100m, memory: 128Mi }
+                  default: { memory: 256Mi }      # the limit
+        notes:
+          - { kind: remember, text: "With a quota on CPU or memory, pods must state that value. A LimitRange fills in what is missing." }
+          - { kind: remember, text: "A namespace separates names, rights and quotas. It does not separate network or nodes." }
+        tags: [quota, limitrange, namespace, multi-tenant]
+
+  - id: packaging
+    title: Helm and Kustomize
+    summary: One set of manifests for many environments.
+    blocks:
+      - id: helm
+        title: Helm
+        summary: Templates, values and numbered releases.
+        quick:
+          language: bash
+          code: |
+            helm create orders                      # a chart to start from
+            helm lint ./orders
+            helm template orders ./orders -f prod.yaml     # only show the result
+
+            helm upgrade --install orders ./orders -n shop \
+              --create-namespace -f prod.yaml --set image.tag=1.5.0 \
+              --rollback-on-failure --timeout 5m
+
+            helm list -n shop
+            helm history orders -n shop
+            helm rollback orders 3 -n shop
+            helm get values orders -n shop
+            helm uninstall orders -n shop
+
+            # Charts from a registry
+            helm show values oci://registry.example.com/charts/orders
+        detailed:
+          language: yaml
+          code: |
+            # Chart.yaml
+            apiVersion: v2
+            name: orders
+            version: 0.3.0            # of the chart
+            appVersion: "1.4.0"       # of the application
+            ---
+            # values.yaml
+            replicas: 2
+            image: { repository: registry.example.com/orders, tag: "" }
+            resources:
+              requests: { cpu: 250m, memory: 768Mi }
+            ---
+            # templates/deployment.yaml
+            apiVersion: apps/v1
+            kind: Deployment
+            metadata:
+              name: {{ .Release.Name }}
+            spec:
+              replicas: {{ .Values.replicas }}
+              selector:
+                matchLabels: { app: {{ .Release.Name }} }
+              template:
+                metadata:
+                  labels: { app: {{ .Release.Name }} }
+                spec:
+                  containers:
+                    - name: app
+                      {{- $tag := .Values.image.tag | default .Chart.AppVersion }}
+                      image: "{{ .Values.image.repository }}:{{ $tag }}"
+                      {{- with .Values.resources }}
+                      resources:
+                        {{- toYaml . | nindent 12 }}
+                      {{- end }}
+        notes:
+          - { kind: remember, text: "A chart plus values makes a release. Every upgrade adds a revision that you can return to." }
+          - { kind: remember, text: "Later -f files win over earlier ones, and --set wins over all files." }
+          - { kind: tip, text: "Helm 3 calls the option --atomic. Helm 4 renamed it to --rollback-on-failure." }
+        tags: [helm, chart, values, release, rollback]
+      - id: kustomize
+        title: Kustomize
+        summary: Plain manifests plus the differences, without templates.
+        quick:
+          language: yaml
+          code: |
+            # overlays/prod/kustomization.yaml
+            resources: [../../base]
+            namespace: shop
+            images:
+              - { name: registry.example.com/orders, newTag: 1.5.0 }
+            replicas:
+              - { name: orders, count: 5 }
+            configMapGenerator:
+              - name: orders-config
+                literals: [LOG_LEVEL=warn]
+            patches:
+              - path: memory.yaml      # only the fields that differ
+
+            # kubectl kustomize overlays/prod     show the result
+            # kubectl diff -k overlays/prod
+            # kubectl apply -k overlays/prod
+        detailed:
+          language: text
+          code: |
+            base/
+              kustomization.yaml     resources: [deployment.yaml, service.yaml]
+              deployment.yaml        complete manifests that also work alone
+              service.yaml
+            overlays/
+              staging/
+                kustomization.yaml
+              prod/
+                kustomization.yaml   see the quick reference
+                memory.yaml          the patch below
+
+            # overlays/prod/memory.yaml
+            apiVersion: apps/v1
+            kind: Deployment
+            metadata:
+              name: orders
+            spec:
+              template:
+                spec:
+                  containers:
+                    - name: orders
+                      resources:
+                        requests: { memory: 1Gi }
+                        limits: { memory: 1Gi }
+        notes:
+          - { kind: remember, text: "A generated ConfigMap gets a hash in its name, so a changed value starts a rollout." }
+          - { kind: tip, text: "Kustomize suits your own services. Helm suits software that others install and configure." }
+        tags: [kustomize, overlay, base, patch, configmap]
+
+  - id: debugging
+    title: Debugging
+    summary: Find out what is wrong, one step at a time.
+    blocks:
+      - id: debug-pods
+        title: Logs, shell and events
+        summary: The commands to reach for first.
+        quick:
+          language: bash
+          code: |
+            kubectl describe pod orders-abc           # events are at the end
+            kubectl events --for pod/orders-abc
+            kubectl logs deploy/orders -f --tail=100
+            kubectl logs orders-abc --previous        # the one that crashed
+            kubectl logs orders-abc -c wait-for-db    # an init container
+            kubectl logs -l app=orders --prefix --since=10m
+
+            kubectl exec -it deploy/orders -- sh
+            kubectl cp orders-abc:/tmp/heap.hprof heap.hprof
+            kubectl top pod --containers              # needs metrics-server
+
+            # No shell in the image? Add a container with tools
+            kubectl debug -it orders-abc --image=busybox:1.38 \
+              --target=orders
+            kubectl debug node/node-1 -it --image=busybox:1.38
+        notes:
+          - { kind: remember, text: "After a crash, logs shows the new container. --previous shows the one that failed." }
+          - { kind: tip, text: "kubectl cp needs tar in the image. Without it, use: kubectl exec POD -- cat FILE > file" }
+          - { kind: remember, text: "Events are kept for only about an hour. Look soon, or send them to your logging system." }
+        tags: [logs, exec, events, debug, describe]
+      - id: pod-problems
+        title: What a pod's status tells you
+        summary: The word in the STATUS column, and where to look.
+        quick:
+          language: text
+          code: |
+            Pending
+              No node fits: high requests, a taint, or an unbound claim
+            ImagePullBackOff
+              Wrong name or tag, or no access to the registry
+            CreateContainerConfigError
+              A ConfigMap, a Secret or one of its keys is missing
+            CrashLoopBackOff
+              The app keeps ending: kubectl logs POD --previous
+            OOMKilled, exit code 137
+              Over the memory limit
+            Running, but READY 0/1
+              The readiness probe fails: describe, then logs
+            Terminating
+              Still stopping, or a finalizer blocks the deletion
+            Evicted
+              The node ran short of memory or disk space
+        notes:
+          - { kind: remember, text: "CrashLoopBackOff is a pause between restarts: 10 s, 20 s, 40 s and so on, up to 5 minutes." }
+          - { kind: tip, text: "kubectl describe pod shows Last State, with the reason and exit code of the previous run." }
+          - { kind: warning, text: "Error with exit code 137 can be memory too. The runtime sometimes misses the kernel's message." }
+        tags: [pending, crashloopbackoff, imagepullbackoff, oomkilled]
+      - id: debug-services
+        title: When a Service does not answer
+        summary: Work from the pod outwards.
+        quick:
+          language: bash
+          code: |
+            # 1. Does the pod itself answer?
+            kubectl port-forward deploy/orders 8080
+
+            # 2. Does the Service have ready pods? Empty means no
+            kubectl get endpointslices \
+              -l kubernetes.io/service-name=orders
+            kubectl get svc orders -o jsonpath='{.spec.selector}'
+            kubectl get pods -l app=orders
+
+            # 3. Do the name and the Service work from inside?
+            kubectl run tmp --rm -it --restart=Never --image=busybox:1.38 \
+              -- wget -qO- -T 3 http://orders.shop
+
+            # 4. Is something blocking or misrouting?
+            kubectl get networkpolicy
+            kubectl describe svc orders       # port and targetPort
+            kubectl describe ingress shop
+        notes:
+          - { kind: remember, text: "No endpoints: the selector matches no pod, or the pods are not ready." }
+          - { kind: warning, text: "An app that listens only on localhost works with port-forward, but not through the Service." }
+        tags: [service, endpointslice, selector, dns, networkpolicy]
+
+questions:
+  - id: q-architecture
+    question: What are the main parts of a Kubernetes cluster?
+    level: beginner
+    blockIds: [architecture]
+    tags: [architecture]
+    followUps: ["What happens to running pods when the control plane is down?"]
+    answer: |
+      The **control plane** decides. The API server is the only entrance, etcd stores all objects, the scheduler picks a node for each new pod, and the controller manager runs loops that make reality match the stored objects.
+
+      The **nodes** do the work. On each one, the kubelet starts pods and checks them, the container runtime runs the containers, and kube-proxy sends Service traffic to the right pods.
+
+      The key idea is declarative: I store what I want, and controllers keep fixing the difference. That is why a deleted pod comes back.
+  - id: q-apply-flow
+    question: What happens after you run kubectl apply for a new Deployment?
+    level: advanced
+    blockIds: [architecture, deployment]
+    tags: [architecture, internals]
+    followUps: ["Where do admission webhooks fit in?", "How do controllers learn about changes?"]
+    answer: |
+      1. The API server authenticates me, checks my rights with RBAC, runs admission checks, validates the object and stores it in etcd.
+      2. The Deployment controller sees the new object and creates a ReplicaSet. The ReplicaSet controller creates the pods.
+      3. The scheduler finds pods without a node. It filters out nodes that do not fit, scores the rest and writes its choice.
+      4. The kubelet on that node pulls the image, has the network set up, and starts the containers.
+      5. When the readiness probe passes, the pod's address is added to the EndpointSlice, and every node starts sending it traffic.
+
+      No part calls the next one. Each only watches the API server.
+  - id: q-pod
+    question: Why does Kubernetes run pods and not single containers?
+    level: beginner
+    blockIds: [pod-basics, init-and-sidecar]
+    tags: [pods]
+    answer: |
+      Some containers belong so closely together that they must run on the same machine, for example an app and a proxy or log shipper beside it. A pod groups them: they share one IP address and can share volumes, and they are placed, started and removed together.
+
+      Most pods still have one container. I would not put an app and its database in one pod, because then I could not scale or update them separately.
+  - id: q-deployment-replicaset
+    question: How do a Deployment, a ReplicaSet and pods relate?
+    level: beginner
+    blockIds: [deployment, rollouts]
+    tags: [workloads]
+    answer: |
+      A **ReplicaSet** keeps a fixed number of identical pods running. A **Deployment** manages ReplicaSets, which gives you updates and rollback.
+
+      When I change the pod template, the Deployment creates a new ReplicaSet and moves pods from the old one to the new one step by step. The old ReplicaSet stays with zero pods, so `rollout undo` only has to scale it up again.
+
+      I work with the Deployment only, never with its ReplicaSets.
+  - id: q-zero-downtime
+    question: How do you update a service without losing requests?
+    level: advanced
+    blockIds: [graceful-shutdown, rollout-strategy, probes]
+    tags: [deployment, shutdown]
+    followUps: ["Why do you need preStop if the app shuts down cleanly?"]
+    answer: |
+      Both the new and the old pods need care:
+
+      - **Starting:** a readiness probe that passes only when the app can really serve, and `maxUnavailable: 0`, so an old pod goes only when a new one is ready.
+      - **Stopping:** removing the pod's address and sending SIGTERM happen at the same time. A `preStop` sleep of some seconds gives nodes and load balancers time to stop sending requests. Then the app finishes what is running, and the grace period must be longer than both together.
+      - **Compatibility:** two versions run side by side, so API and database changes must work with both. I add a column first, and remove the old one in a later release.
+      - At least two replicas, and a disruption budget for node upgrades.
+  - id: q-probes
+    question: What is the difference between liveness, readiness and startup probes?
+    level: intermediate
+    blockIds: [probes]
+    tags: [health]
+    followUps: ["What should a readiness probe check?"]
+    answer: |
+      - **Readiness:** can it take traffic now? If it fails, the pod gets no requests but keeps running.
+      - **Liveness:** is it beyond repair? If it fails, the container is restarted.
+      - **Startup:** has it finished starting? Until it passes, the other two are not run. That suits slow Java applications.
+
+      The classic mistake is a liveness probe that checks the database. When the database is slow, every pod is restarted, and a small problem becomes an outage. Liveness should look only at the process itself. Spring Boot separates the two as `/actuator/health/liveness` and `/actuator/health/readiness`.
+  - id: q-requests-limits
+    question: What do requests and limits do?
+    level: intermediate
+    blockIds: [resources]
+    tags: [resources]
+    followUps: ["What are the three QoS classes?", "Can you change them without restarting the pod?"]
+    answer: |
+      The **request** is what the scheduler counts when it chooses a node. It does not look at real usage, so a node can be full on paper and idle in practice. The request also decides the share of CPU when the node is busy.
+
+      The **limit** is enforced while the container runs. Above the CPU limit it is slowed down. Above the memory limit it is killed, with exit code 137.
+
+      Together they decide who suffers when a node runs out of memory: first pods without any requests, then pods that use more than they requested. For important services I set the memory request equal to the limit.
+  - id: q-cpu-limit
+    question: Should you set a CPU limit?
+    level: advanced
+    blockIds: [resources]
+    tags: [resources, performance]
+    followUps: ["How would you notice throttling?"]
+    answer: |
+      The request always. The limit depends.
+
+      A CPU limit is enforced in short periods, normally 100 ms. A service with many threads can use up its share in the first few milliseconds and then waits for the next period, even if the node is idle. You see this as slow responses at low average usage, and Java starts much slower.
+
+      Without a limit, a container can use idle CPU, and the requests still protect its neighbours. So for latency-sensitive services many teams leave the limit out. I set one on shared clusters with strict cost rules, for batch work, or when I need the same behaviour everywhere. I check `container_cpu_cfs_throttled_periods_total` before deciding.
+  - id: q-service-types
+    question: Which Service types are there, and when do you use each?
+    level: beginner
+    blockIds: [services, service-dns]
+    tags: [network]
+    answer: |
+      - **ClusterIP**, the default: a stable address inside the cluster. For calls between services.
+      - **NodePort:** also opens a port on every node. For tests, or behind your own load balancer.
+      - **LoadBalancer:** also asks the cloud for a load balancer. For traffic from outside that is not HTTP, or for the one entry point of the cluster.
+      - **ExternalName:** a DNS alias for something outside.
+      - **Headless** (`clusterIP: None`): no address of its own. DNS returns the pods, which StatefulSets and client-side load balancing need.
+
+      For many HTTP services I use one load balancer with a Gateway or an Ingress behind it, not one load balancer each.
+  - id: q-service-routing
+    question: How does a request to a Service reach a pod?
+    level: advanced
+    blockIds: [services, service-dns]
+    tags: [network, internals]
+    followUps: ["Why is a gRPC service often badly balanced?"]
+    answer: |
+      The name resolves to the Service's virtual address, through CoreDNS. No machine has that address. kube-proxy has written rules into the kernel of every node, with iptables or nftables, and they rewrite the target to the address of one ready pod, chosen at random. The list of ready pods comes from EndpointSlices.
+
+      The choice is made per connection, not per request. HTTP/2 and gRPC keep one connection open, so all their requests go to the same pod. Fixes are a headless Service with balancing in the client, or a service mesh.
+  - id: q-ingress-gateway
+    question: How do you bring HTTP traffic into the cluster?
+    level: intermediate
+    blockIds: [ingress, gateway-api, services]
+    tags: [network]
+    answer: |
+      With one entry point that routes by host and path, instead of a load balancer for each service.
+
+      **Ingress** is the older API. It covers host, path and TLS. Everything else needs annotations that differ between controllers. It is stable but frozen, and the well-known ingress-nginx controller was retired in 2026.
+
+      The **Gateway API** replaces it. The platform team owns the Gateway with its ports and certificates, and each team adds its own HTTPRoute. Splitting traffic by weight and matching headers are part of the standard. For a new cluster I would start with Gateway. In both cases a controller must be installed, or the objects do nothing.
+  - id: q-secrets
+    question: Are Kubernetes Secrets safe?
+    level: intermediate
+    blockIds: [config-and-secrets, config-in-pods, rbac]
+    tags: [security, configuration]
+    followUps: ["You change a ConfigMap. When do the pods see it?"]
+    answer: |
+      Not by themselves. The values are only base64, and by default etcd stores them unencrypted. Anyone who may read Secrets in the namespace sees them, and so does anyone who may create a pod there, because the pod can mount them.
+
+      To make them reasonably safe:
+
+      - turn on encryption at rest, ideally with a key service,
+      - give very few people and accounts the right to read them,
+      - keep the original in a vault and sync it, or mount it directly with a CSI driver,
+      - never commit a plain manifest to Git,
+      - prefer short-lived credentials, such as cloud identities for service accounts.
+  - id: q-statefulset
+    question: When do you need a StatefulSet instead of a Deployment?
+    level: intermediate
+    blockIds: [statefulsets, persistent-volumes]
+    tags: [workloads, storage]
+    followUps: ["Would you run your production database on Kubernetes?"]
+    answer: |
+      When each pod is an individual: it needs a fixed name, its own storage, or a fixed order of starting and stopping. Examples are Kafka, ZooKeeper, Elasticsearch and database clusters. A replaced pod returns as `kafka-1` with the same volume.
+
+      Pods of a Deployment are interchangeable, which is right for a stateless service.
+
+      A StatefulSet gives only identity and storage. Replication, failover and backups are up to the software or an operator. For a production database I would take a managed service first, and an operator if it must run in the cluster.
+  - id: q-storage
+    question: How do a PersistentVolume, a claim and a StorageClass work together?
+    level: intermediate
+    blockIds: [persistent-volumes]
+    tags: [storage]
+    answer: |
+      The **claim** is my request: 10 GB, writable by one node, of class `fast`. The **StorageClass** says which driver creates such storage and how. The driver creates a disk, a **PersistentVolume** represents it, and Kubernetes binds the two together.
+
+      Three settings matter in practice. The reclaim policy decides whether the disk is deleted with the claim. `WaitForFirstConsumer` creates the disk only when the pod has a node, so both are in the same zone. And ReadWriteOnce means one node, so a pod that starts on another node must wait until the disk is detached from the first.
+  - id: q-hpa
+    question: How does the Horizontal Pod Autoscaler decide how many pods to run?
+    level: intermediate
+    blockIds: [autoscaling, resources]
+    tags: [scaling]
+    followUps: ["What adds nodes when the cluster is full?"]
+    answer: |
+      Every 15 seconds it compares the measured value with the target: replicas × measured ÷ target, rounded up. With 4 pods at 90% CPU and a target of 60%, it wants 6. It ignores differences under 10%, and scales down only after five quiet minutes.
+
+      The percentage is of the CPU **request**, so a wrong request gives wrong scaling. It also reacts late: metrics take time, and a Java pod takes time to start. So I leave headroom in the target and set a sensible minimum.
+
+      CPU is not always the right signal. For a consumer I would scale on queue length or Kafka lag, with KEDA. If pods stay Pending, a cluster autoscaler has to add nodes.
+  - id: q-scheduler
+    question: How does the scheduler choose a node?
+    level: intermediate
+    blockIds: [choose-nodes, resources]
+    tags: [scheduling]
+    followUps: ["What is the difference between a taint and an affinity?"]
+    answer: |
+      In two steps. **Filtering** removes nodes where the pod cannot run: not enough unreserved CPU or memory, a taint it does not tolerate, a node selector that does not match, a volume in another zone. **Scoring** ranks the rest, for example by free resources, spreading and preferred affinity. The best node wins, and ties are decided at random.
+
+      It counts requests, not real usage, and decides only once. If a node becomes busy or gets a new label later, running pods stay where they are.
+
+      To influence it, I use affinity to attract pods, taints to keep others away, and spread constraints for availability.
+  - id: q-pending
+    question: A pod stays Pending. What do you check?
+    level: intermediate
+    blockIds: [pod-problems, choose-nodes, persistent-volumes]
+    tags: [debugging]
+    answer: |
+      Pending usually means that no node was found, so I read the events at the end of `kubectl describe pod`. The scheduler says how many nodes failed for which reason:
+
+      - **Insufficient cpu or memory:** the requests are too high, or the cluster is full and needs another node.
+      - **Taints or node affinity:** a missing toleration, or a selector that matches no node.
+      - **Unbound claim:** the storage class does not exist, or the disk is in another zone.
+
+      If there are no pods at all, I look at the ReplicaSet instead: a quota or a security policy may refuse to create them. If a node was found but nothing starts, it is often still pulling the image.
+  - id: q-crashloop
+    question: A pod is in CrashLoopBackOff. How do you find the cause?
+    level: intermediate
+    blockIds: [debug-pods, pod-problems, probes]
+    tags: [debugging]
+    answer: |
+      The container starts, ends, and is started again with growing pauses, up to five minutes. The status is a symptom, so I look for the reason:
+
+      1. `kubectl logs POD --previous` shows the output of the run that failed.
+      2. `kubectl describe pod` shows the exit code and events. 137 with OOMKilled means memory. 137 with Error is a kill whose cause was not recorded: memory after all, or an app that did not stop in time. "Liveness probe failed" means Kubernetes itself keeps killing it.
+      3. I ask what changed: a new image, a ConfigMap, a missing variable, an unreachable database.
+      4. If there are no logs, I start a copy with a shell: `kubectl debug POD -it --copy-to=test --container=app -- sh`.
+
+      If it began with a release, I roll back first and investigate afterwards.
+  - id: q-oomkilled
+    question: A Java pod keeps being OOMKilled. What do you do?
+    level: advanced
+    blockIds: [resources, debug-pods]
+    tags: [java, memory, debugging]
+    followUps: ["Why is there no heap dump after an OOMKilled?"]
+    answer: |
+      The kernel killed the process because the container went over its limit. That is different from an `OutOfMemoryError`, where Java itself ran out of heap.
+
+      First I compare heap and limit. The process needs more than the heap: metaspace, thread stacks, compiled code, direct buffers. With `-Xmx` close to the limit, it will be killed under load. I use `-XX:MaxRAMPercentage=75` and check that it really applies.
+
+      Then I look at the graph. A steady climb is a leak: a heap dump for the heap, Native Memory Tracking for the rest, and Netty buffers are a common suspect. A jump under load means the limit is too low, or there are too many threads.
+
+      Raising the limit is right only when I know what uses the memory.
+  - id: q-node-failure
+    question: What happens when a node fails?
+    level: advanced
+    blockIds: [architecture, choose-nodes, statefulsets, disruptions]
+    tags: [availability, internals]
+    answer: |
+      The kubelet stops reporting. After about 50 seconds the control plane marks the node as not ready, and its pods get no more Service traffic. They are evicted after another five minutes, because pods tolerate an unreachable node for 300 seconds by default. Only then does the Deployment create replacements on other nodes.
+
+      So with a single replica, a node failure means about six minutes of downtime. That is why I run several replicas, spread over nodes and zones, and shorten the toleration where it matters.
+
+      Pods of a StatefulSet are not replaced by themselves, because Kubernetes cannot know whether the old one still writes to its disk. Somebody, or the cloud's own controller, has to confirm that the node is gone.
+  - id: q-canary
+    question: How would you do a canary or a blue-green release?
+    level: advanced
+    blockIds: [gateway-api, rollouts, services]
+    tags: [deployment]
+    answer: |
+      A plain rolling update replaces everything as soon as the pods are ready. A **canary** sends a small part of real traffic to the new version first. I run a second Deployment and split by weight with an HTTPRoute: 5%, then 25%, then all, while watching errors and latency. Without a Gateway, two Deployments behind one Service split roughly by number of pods.
+
+      **Blue-green** runs both versions at full size, and I switch the Service's selector. The switch and the way back are immediate, but it needs twice the capacity.
+
+      Tools such as Argo Rollouts or Flagger automate the steps and roll back when a metric gets worse. In every case the database must work with both versions.
+  - id: q-rbac
+    question: How do you control who can do what in a cluster?
+    level: intermediate
+    blockIds: [rbac, pod-security, quotas]
+    tags: [security]
+    followUps: ["How does a pod get access to a cloud service without a stored key?"]
+    answer: |
+      With RBAC. A **Role** lists allowed actions on resources in one namespace, and a **RoleBinding** gives it to a user, a group or a service account. ClusterRole and ClusterRoleBinding do the same for the whole cluster. There are only allow rules.
+
+      In practice each team gets its own namespace, people get rights through groups from the company login, and every application has its own service account, without a token unless it calls the API. I avoid wildcards and test with `kubectl auth can-i`.
+
+      RBAC does not control what a pod may do on its node. That is the job of Pod Security levels, and network policies control who it talks to.
+  - id: q-service-down
+    question: A Service does not answer. How do you find the problem?
+    level: intermediate
+    blockIds: [debug-services, services, network-policies]
+    tags: [debugging, network]
+    answer: |
+      I go from the pod outwards and stop at the first step that fails:
+
+      1. **Pod:** are the pods running and ready? Does one answer with `port-forward`?
+      2. **Endpoints:** does the EndpointSlice list them? If it is empty, the selector does not match the labels, or no pod is ready.
+      3. **Ports:** does `targetPort` match the port the app listens on? Does the app listen on all addresses and not only on localhost?
+      4. **Name:** does it resolve from another pod, with the right namespace?
+      5. **Policies:** does a network policy block the caller?
+      6. **Entry:** for traffic from outside, I check the route, the certificate and the controller's logs.
+  - id: q-operator
+    question: What is an operator?
+    level: intermediate
+    blockIds: [architecture, statefulsets]
+    tags: [extensions]
+    followUps: ["When would you write your own?"]
+    answer: |
+      An operator adds knowledge about one application to Kubernetes. It consists of new object types, called custom resources, and a controller that acts on them.
+
+      For example, I create an object `PostgresCluster` with three instances and a backup schedule. The operator creates the StatefulSet, Services and Secrets, sets up replication, switches to a replica when the primary fails, and runs the backups. It is the same loop as in Kubernetes itself: compare what is wanted with what exists, and fix it.
+
+      I use an operator when running the software needs more than starting pods. For a stateless service, a Deployment with Helm or Kustomize is enough.

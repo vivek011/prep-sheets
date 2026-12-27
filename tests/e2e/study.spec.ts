@@ -166,7 +166,7 @@ test('filters live in the address', async ({ page }) => {
   await page.reload();
   await expect(page.getByLabel('Category')).toHaveValue('databases');
   await page.goBack();
-  await expect(page.getByText('18 topics, 1 written')).toBeVisible();
+  await expect(page.getByText('18 topics, 3 written')).toBeVisible();
 });
 
 for (const width of [375, 768, 1280]) {
@@ -176,7 +176,7 @@ for (const width of [375, 768, 1280]) {
     page.on('request', (r) => { if (!/^(http:\/\/localhost:4173|data:|blob:)/.test(r.url())) outside.push(r.url()); });
     page.on('pageerror', (e) => problems.push(e.message));
     await page.setViewportSize({ width, height: 800 });
-    for (const path of ['./', './sheets', './sheets/java', './categories/databases', './practice', './notes', './notes/hashmap-lookup-walkthrough', './progress']) {
+    for (const path of ['./', './sheets', './sheets/java', './sheets/docker', './sheets/kubernetes', './categories/databases', './practice', './notes', './notes/hashmap-lookup-walkthrough', './progress']) {
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0);

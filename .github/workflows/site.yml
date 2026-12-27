@@ -68,7 +68,7 @@ jobs:
         env:
           SITE: ${{ steps.deployment.outputs.page_url }}
         run: |
-          for page in "" sheets sheets/java categories/languages practice notes progress search-index.json; do
+          for page in "" sheets sheets/java sheets/docker sheets/kubernetes categories/languages practice notes progress search-index.json; do
             echo "$SITE$page"
             curl --fail --silent --show-error --output /dev/null --retry 5 --retry-all-errors --retry-delay 5 "$SITE$page"
           done
