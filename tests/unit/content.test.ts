@@ -40,13 +40,19 @@ describe('content checks', () => {
 describe('search', () => {
   const index = createIndex(buildDocs(content));
   const first = (q: string) => search(index, q)[0]?.url;
-  it('puts the sheet first for its own name', () => expect(first('java')).toBe('/sheets/java'));
+  it.each(['java', 'docker', 'kubernetes'])('puts the %s sheet first for its own name', (name) => expect(first(name)).toBe(`/sheets/${name}`));
   it.each([
     ['records', '/sheets/java#records'],
     ['completablefuture', '/sheets/java#completable-future'],
     ['priorityqueue', '/sheets/java#queues'],
     ['virtual thr', '/sheets/java#virtual-threads'],
     ['deadlock', '/sheets/java#q-deadlock'],
+    ['multi-stage', '/sheets/docker#multi-stage-builds'],
+    ['entrypoint', '/sheets/docker#cmd-and-entrypoint'],
+    ['exec format error', '/sheets/docker#common-errors'],
+    ['crashloopbackoff', '/sheets/kubernetes#pod-problems'],
+    ['hpa', '/sheets/kubernetes#autoscaling'],
+    ['kubectl logs', '/sheets/kubernetes#debug-pods'],
   ])('finds %s', (q, url) => expect(search(index, q).slice(0, 3).map((h) => h.url)).toContain(url));
   it('accepts one typing mistake in longer words', () => expect(search(index, 'colectors').map((h) => h.url)).toContain('/sheets/java#collectors'));
   it('finds text inside code and notes', () => {

@@ -11,6 +11,8 @@
     "check": "npm run check:content && npm run typecheck && npm test",
     "check:content": "tsx scripts/validate.ts",
     "check:java": "tsx scripts/run-java-examples.ts",
+    "check:docker": "tsx scripts/run-docker-examples.ts",
+    "check:kubernetes": "tsx scripts/run-kubernetes-examples.ts",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
