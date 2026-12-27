@@ -27,7 +27,7 @@ Always use the same address and port, because saved progress belongs to one addr
 | `npm run preview` | Serves `out/` at http://localhost:3000 |
 | `npm run test:e2e` | Browser tests against `out/`. Build first, and run `npx playwright install chromium` once |
 | `npm run new:sheet -- spring` | Creates a sheet for a topic in `content/technologies.yaml` |
-| `npm run new:note -- "Title"` | Creates a note |
+| `npm run new:note -- "Title"` | Creates a note. Add `--private` to keep it out of Git |
 
 ## Write content
 
@@ -44,16 +44,28 @@ Write in your own words, link the official documentation under `sources`, and ru
 
 ## Publish it
 
-`out/` works on any static host. Notes would then be readable by anyone who can open the site, so leave them out with:
+Every push to `main` runs all the checks in `.github/workflows/site.yml`. If they pass, the site at https://vivek011.github.io/prep-sheets/ is updated. Pull requests run the checks only.
+
+**The repository and the site are public, and so is every note you commit.** To keep a note on your computer only:
 
 ```bash
-INCLUDE_NOTES=false npm run build
+npm run new:note -- --private "Title"
+```
+
+Git ignores files that end in `.private.md`. You see them only when you run the site yourself, so back them up another way.
+
+To test a build the way GitHub Pages serves it, from a folder:
+
+```bash
+export BASE_PATH=/prep-sheets
+npm run build && npm run test:e2e
 ```
 
 ## Find your way around
 
 ```text
 content/             everything you write
+.github/workflows/   the pipeline that checks and publishes the site
 src/app/             pages
 src/features/        search, sheet, practice, progress and notes
 src/lib/progress.ts  progress and practice schedule rules
@@ -69,6 +81,7 @@ tests/               unit and browser tests
 - [x] Java sheet: 31 blocks, 20 questions. Every example has been run; the explanations still need a read against the documentation
 - [x] Progress, practice schedule, backup and restore
 - [x] Search, home page and notes
+- [x] Pipeline that checks every push and publishes the site
 - [ ] Core backend sheets: Spring, SQL, MySQL, Redis, HTTP, Docker, Kubernetes, Git, Linux
 - [ ] Two-page PDF for each sheet
 - [ ] Other sheets: MongoDB, JavaScript, Node.js, React, Python, HTML, CSS, Bootstrap

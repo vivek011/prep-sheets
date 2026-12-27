@@ -15,6 +15,11 @@ describe('content in the repository', () => {
 describe('content checks', () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'content-'));
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  it('gives a private note an address without dots', () => {
+    mkdirSync(path.join(dir, 'notes'), { recursive: true });
+    writeFileSync(path.join(dir, 'notes/offer.private.md'), '---\ntitle: Offer\nupdatedAt: 2026-12-26\n---\nText');
+    expect(readContent(dir).content.notes.map((n) => n.slug)).toEqual(['offer-private']);
+  });
   it('names the file and the problem', () => {
     mkdirSync(path.join(dir, 'sheets'), { recursive: true });
     mkdirSync(path.join(dir, 'notes'));

@@ -1,6 +1,7 @@
 node_modules/
 .next/
 out/
+.site/
 src/generated/
 next-env.d.ts
 *.tsbuildinfo
@@ -8,3 +9,6 @@ test-results/
 playwright-report/
 .env*
 .DS_Store
+
+# Notes that stay on this computer
+*.private.md

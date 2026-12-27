@@ -17,7 +17,7 @@ async function searchFor(page: Page, query: string, result: string) {
 }
 
 test('search opens a block by keyboard alone', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('./');
   await openSearch(page);
   await page.keyboard.type('virtual threads');
   await expect(page.getByRole('option').first()).toContainText('Virtual threads');
@@ -27,12 +27,12 @@ test('search opens a block by keyboard alone', async ({ page }) => {
 });
 
 test('a question result opens its answer', async ({ page }) => {
-  await page.goto('/sheets/java#q-deadlock');
+  await page.goto('./sheets/java#q-deadlock');
   await expect(page.locator('#q-deadlock')).toHaveAttribute('open', '');
   await expect(page.locator('#q-deadlock')).toBeInViewport();
 });
 
-for (const start of ['/', '/sheets/java', '/sheets/java#q-deadlock']) {
+for (const start of ['./', './sheets/java', './sheets/java#q-deadlock']) {
   test(`search opens an answer, starting from ${start}`, async ({ page }) => {
     await page.goto(start);
     await searchFor(page, 'deadlock', 'What causes a deadlock');
@@ -42,7 +42,7 @@ for (const start of ['/', '/sheets/java', '/sheets/java#q-deadlock']) {
 }
 
 test('search reaches a block that the filter hides', async ({ page }) => {
-  await page.goto('/sheets/java');
+  await page.goto('./sheets/java');
   await page.getByRole('button', { name: /^Known 0$/ }).click();
   await expect(page.locator('#records')).toBeHidden();
   await searchFor(page, 'records', 'Records');
@@ -50,7 +50,7 @@ test('search reaches a block that the filter hides', async ({ page }) => {
 });
 
 test('contents links keep the filter', async ({ page }) => {
-  await page.goto('/sheets/java');
+  await page.goto('./sheets/java');
   await page.getByRole('button', { name: /^Unlearned 31$/ }).click();
   await page.getByRole('navigation', { name: 'On this page' }).getByRole('link', { name: 'Records' }).click();
   await expect(page.locator('#records')).toBeInViewport();
@@ -58,7 +58,7 @@ test('contents links keep the filter', async ({ page }) => {
 });
 
 test('focus returns to the opener on Escape, and not to the search button after a choice', async ({ page }) => {
-  await page.goto('/sheets/java');
+  await page.goto('./sheets/java');
   const copyLink = page.getByRole('button', { name: 'Copy link' });
   await copyLink.focus();
   await openSearch(page);
@@ -69,7 +69,7 @@ test('focus returns to the opener on Escape, and not to the search button after 
 });
 
 test('copy takes exactly the visible code', async ({ page }) => {
-  await page.goto('/sheets/java');
+  await page.goto('./sheets/java');
   const block = page.locator('#maps');
   await block.getByRole('tab', { name: 'Detailed example' }).click();
   await block.getByRole('button', { name: 'Copy' }).click();
@@ -80,7 +80,7 @@ test('copy takes exactly the visible code', async ({ page }) => {
 });
 
 test('known blocks survive a reload and filter the sheet', async ({ page }) => {
-  await page.goto('/sheets/java');
+  await page.goto('./sheets/java');
   await page.getByRole('button', { name: /known Records$/i }).click();
   await expect(page.getByText('You know 1 of 31')).toBeVisible();
   await page.reload();
@@ -92,7 +92,7 @@ test('known blocks survive a reload and filter the sheet', async ({ page }) => {
 });
 
 test('a practice session repeats a missed question once and schedules it', async ({ page }) => {
-  await page.goto('/practice?sheet=java');
+  await page.goto('./practice?sheet=java');
   await expect(page.getByText('10 questions ready.')).toBeVisible();
   await page.getByRole('button', { name: 'Start' }).click();
   await page.keyboard.press('Space');
@@ -103,14 +103,14 @@ test('a practice session repeats a missed question once and schedules it', async
     await page.keyboard.press('2');
   }
   await expect(page.getByText('9 remembered, 1 to revise.')).toBeVisible();
-  await page.goto('/');
+  await page.goto('./');
   await expect(page.getByText(/All done for today/)).toBeVisible();
 });
 
 test('progress can be backed up, reset and restored', async ({ page }) => {
-  await page.goto('/sheets/java');
+  await page.goto('./sheets/java');
   await page.getByRole('button', { name: /known Records$/i }).click();
-  await page.goto('/progress');
+  await page.goto('./progress');
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download backup' }).click()]);
   const file = await download.path();
   expect(JSON.parse(readFileSync(file, 'utf8')).known.java).toHaveProperty('records');
@@ -129,7 +129,7 @@ test('progress can be backed up, reset and restored', async ({ page }) => {
 
 test('questions come back on the right day', async ({ page }) => {
   await page.clock.setFixedTime(new Date('2026-12-30T09:00:00'));
-  await page.goto('/practice?sheet=java&level=advanced');
+  await page.goto('./practice?sheet=java&level=advanced');
   await expect(page.getByText('3 questions ready.')).toBeVisible();
   await page.getByRole('button', { name: 'Start' }).click();
   for (let i = 0; i < 3; i++) {
@@ -152,14 +152,14 @@ test('questions come back on the right day', async ({ page }) => {
 
 test('unreadable saved data is reported and left alone', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('cheatsheets.progress', '{broken'));
-  await page.goto('/sheets/java');
+  await page.goto('./sheets/java');
   await expect(page.getByText(/could not be read/)).toBeVisible();
   await page.getByRole('button', { name: /known Records$/i }).click();
   expect(await page.evaluate(() => localStorage.getItem('cheatsheets.progress'))).toBe('{broken');
 });
 
 test('filters live in the address', async ({ page }) => {
-  await page.goto('/sheets');
+  await page.goto('./sheets');
   await page.getByLabel('Category').selectOption('databases');
   await expect(page).toHaveURL(/category=databases/);
   await expect(page.getByText('4 topics, 0 written')).toBeVisible();
@@ -176,7 +176,7 @@ for (const width of [375, 768, 1280]) {
     page.on('request', (r) => { if (!/^(http:\/\/localhost:4173|data:|blob:)/.test(r.url())) outside.push(r.url()); });
     page.on('pageerror', (e) => problems.push(e.message));
     await page.setViewportSize({ width, height: 800 });
-    for (const path of ['/', '/sheets', '/sheets/java', '/categories/databases', '/practice', '/notes', '/notes/hashmap-lookup-walkthrough', '/progress']) {
+    for (const path of ['./', './sheets', './sheets/java', './categories/databases', './practice', './notes', './notes/hashmap-lookup-walkthrough', './progress']) {
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), path).toBeLessThanOrEqual(0);

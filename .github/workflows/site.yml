@@ -1,0 +1,74 @@
+name: Check and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer commit replaces an unfinished pull request check. A deployment always finishes.
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # GitHub Pages serves a project from a folder with the repository's name.
+  BASE_PATH: /${{ github.event.repository.name }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: Content, types and unit tests
+        run: npm run check
+      - name: Java examples
+        run: npm run check:java
+      - name: Build
+        run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Browser tests on the built site
+        run: npm run test:e2e
+      # The files that were tested are the files that go live.
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request'
+        with:
+          path: out
+
+  deploy:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+      - name: Check the live pages
+        env:
+          SITE: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for page in "" sheets sheets/java categories/languages practice notes progress search-index.json; do
+            echo "$SITE$page"
+            curl --fail --silent --show-error --output /dev/null --retry 5 --retry-all-errors --retry-delay 5 "$SITE$page"
+          done
