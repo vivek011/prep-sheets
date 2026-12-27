@@ -930,11 +930,9 @@ sections:
           language: bash
           code: |
             # Over the memory limit: the kernel kills the process
-            docker run --name hog --memory 64m --memory-swap 64m \
+            docker run --rm --memory 64m --memory-swap 64m \
               alpine:3.25 tail /dev/zero
             echo "exit code: $?"
-            docker inspect -f 'out of memory: {{.State.OOMKilled}}' hog
-            docker rm hog >/dev/null
 
             # Java reads the limit, but takes only a quarter for its heap
             heap() {
@@ -946,13 +944,13 @@ sections:
             heap -XX:MaxRAMPercentage=75
           output: |
             exit code: 137
-            out of memory: true
             256 MB
             768 MB
         notes:
           - { kind: remember, text: "Over the memory limit, the process is killed. Over the CPU limit, it is only slowed down." }
           - { kind: practice, text: "For Java, set -XX:MaxRAMPercentage to about 75. Threads, metaspace and buffers need the rest." }
           - { kind: warning, text: "Inside a container, free and top show the memory of the whole machine, not the limit." }
+          - { kind: tip, text: "OOMKilled: false does not rule out memory. Docker can miss the kill, but dmesg on the host shows it." }
         tags: [memory, cpu, oom, jvm, heap]
       - id: restart-and-logs
         title: Restarts and log files
@@ -1276,7 +1274,7 @@ questions:
 
       If it is **true**, the container went over its memory limit. I compare the limit with `docker stats` under load, and then either fix a leak, lower the heap or raise the limit.
 
-      If it is **false**, somebody ran `docker kill`, or a `docker stop` timed out because the app did not react to SIGTERM. The kernel can also kill it when the whole machine runs out of memory, and then `dmesg` shows it.
+      If it is **false**, somebody ran `docker kill`, or a `docker stop` timed out because the app did not react to SIGTERM. Two cases are easy to overlook: the whole machine ran out of memory, or Docker missed the message about a memory kill. In both, `dmesg` on the host shows the kill.
   - id: q-jvm-container
     question: How does the JVM behave with a container memory limit?
     level: advanced

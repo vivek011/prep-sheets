@@ -1027,14 +1027,13 @@ sections:
             kubectl wait pod/hog --for=jsonpath='{.status.phase}'=Failed \
               --timeout=2m >/dev/null
 
-            kubectl get pod hog --no-headers | awk '{print $3}'
+            # 137: killed. The STATUS column normally says OOMKilled
             kubectl get pod hog \
               -o jsonpath='{.status.containerStatuses[0].state.terminated.exitCode}'
             echo
             kubectl get pod hog -o jsonpath='{.status.qosClass}{"\n"}'
             kubectl delete pod hog >/dev/null
           output: |
-            OOMKilled
             137
             Burstable
         notes:
@@ -1432,6 +1431,7 @@ sections:
         notes:
           - { kind: remember, text: "CrashLoopBackOff is a pause between restarts: 10 s, 20 s, 40 s and so on, up to 5 minutes." }
           - { kind: tip, text: "kubectl describe pod shows Last State, with the reason and exit code of the previous run." }
+          - { kind: warning, text: "Error with exit code 137 can be memory too. The runtime sometimes misses the kernel's message." }
         tags: [pending, crashloopbackoff, imagepullbackoff, oomkilled]
       - id: debug-services
         title: When a Service does not answer
@@ -1674,7 +1674,7 @@ questions:
       The container starts, ends, and is started again with growing pauses, up to five minutes. The status is a symptom, so I look for the reason:
 
       1. `kubectl logs POD --previous` shows the output of the run that failed.
-      2. `kubectl describe pod` shows the exit code and events. 137 with OOMKilled means memory. "Liveness probe failed" means Kubernetes itself keeps killing it.
+      2. `kubectl describe pod` shows the exit code and events. 137 with OOMKilled means memory. 137 with Error is a kill whose cause was not recorded: memory after all, or an app that did not stop in time. "Liveness probe failed" means Kubernetes itself keeps killing it.
       3. I ask what changed: a new image, a ConfigMap, a missing variable, an unreachable database.
       4. If there are no logs, I start a copy with a shell: `kubectl debug POD -it --copy-to=test --container=app -- sh`.
 
